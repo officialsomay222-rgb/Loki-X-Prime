@@ -80,6 +80,10 @@ class MainActivity : ComponentActivity() {
                     fileUploadCallback = filePathCallback
 
                     val intent = fileChooserParams?.createIntent()
+                    if (intent == null) {
+                        fileUploadCallback = null
+                        return false
+                    }
                     try {
                         startActivityForResult(intent, FILE_CHOOSER_RESULT_CODE)
                     } catch (e: Exception) {
