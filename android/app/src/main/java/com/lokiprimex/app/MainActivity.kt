@@ -14,7 +14,9 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -22,6 +24,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -34,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 
 class MainActivity : ComponentActivity() {
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private val FILE_CHOOSER_RESULT_CODE = 1
@@ -46,8 +50,24 @@ class MainActivity : ComponentActivity() {
         configureSystemBars()
         requestAudioPermissions()
 
+        val darkBg = Color.parseColor("#08080c")
+
+        // Wrap WebView in a FrameLayout so system bar & keyboard insets physically push
+        // the WebView cleanly below the status bar and above the 3-button nav bar / keyboard.
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(darkBg)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#08080c"))
+            setBackgroundColor(darkBg)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -88,6 +108,7 @@ class MainActivity : ComponentActivity() {
                         return false
                     }
                     try {
+                        @Suppress("DEPRECATION")
                         startActivityForResult(intent, FILE_CHOOSER_RESULT_CODE)
                     } catch (e: Exception) {
                         fileUploadCallback = null
@@ -101,8 +122,9 @@ class MainActivity : ComponentActivity() {
             loadUrl(resolveLaunchUrl(intent))
         }
 
-        setContentView(webView)
-        setupProperInsets()
+        rootContainer.addView(webView)
+        setContentView(rootContainer)
+        setupContainerInsets()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -113,6 +135,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 
     private fun configureSystemBars() {
@@ -129,17 +159,24 @@ class MainActivity : ComponentActivity() {
         controller.isAppearanceLightNavigationBars = false
     }
 
-    private fun setupProperInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
+    private fun setupContainerInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
 
-            // Never let UI hide under 3-button nav bar, gesture bar, camera notch, OR keyboard
             val topInset = maxOf(systemBars.top, cutout.top)
-            val bottomInset = maxOf(ime.bottom, systemBars.bottom)
             val leftInset = maxOf(systemBars.left, cutout.left)
             val rightInset = maxOf(systemBars.right, cutout.right)
+
+            // Keep 4px (4dp) breathing room above the keyboard when open,
+            // and stay completely above the 3-button / gesture nav bar when closed.
+            val imeVisible = ime.bottom > systemBars.bottom
+            val bottomInset = if (imeVisible) {
+                ime.bottom + dpToPx(4)
+            } else {
+                systemBars.bottom
+            }
 
             view.updatePadding(
                 left = leftInset,
@@ -149,8 +186,7 @@ class MainActivity : ComponentActivity() {
             )
             windowInsets
         }
-        ViewCompat.requestApplyInsets(webView)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        ViewCompat.requestApplyInsets(rootContainer)
     }
 
     override fun onNewIntent(intent: Intent) {
