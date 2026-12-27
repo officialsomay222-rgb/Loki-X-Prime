@@ -14,10 +14,8 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -34,7 +32,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.updatePadding
 
 class MainActivity : ComponentActivity() {
     private lateinit var rootContainer: FrameLayout
@@ -43,17 +40,20 @@ class MainActivity : ComponentActivity() {
     private val FILE_CHOOSER_RESULT_CODE = 1
     private val BASE_URL = "https://loki-x-prime.vercel.app"
 
+    // Latest CSS inset values (in dp / CSS px) injected into the WebView
+    private var safeTopDp = 0f
+    private var safeBottomDp = 0f
+    private var kbBottomDp = 0f
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configureSystemBars()
+        configureEdgeToEdge()
         requestAudioPermissions()
 
         val darkBg = Color.parseColor("#08080c")
 
-        // Wrap WebView in a FrameLayout so system bar & keyboard insets physically push
-        // the WebView cleanly below the status bar and above the 3-button nav bar / keyboard.
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(darkBg)
             layoutParams = ViewGroup.LayoutParams(
@@ -83,7 +83,13 @@ class MainActivity : ComponentActivity() {
 
             addJavascriptInterface(WebAppInterface(this@MainActivity), "AndroidNative")
 
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    injectInsetsToCss()
+                }
+            }
+
             webChromeClient = object : WebChromeClient() {
                 @TargetApi(Build.VERSION_CODES.LOLLIPOP)
                 override fun onPermissionRequest(request: PermissionRequest) {
@@ -124,7 +130,7 @@ class MainActivity : ComponentActivity() {
 
         rootContainer.addView(webView)
         setContentView(rootContainer)
-        setupContainerInsets()
+        setupInsetBridge()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -137,56 +143,62 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    private fun dpToPx(dp: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            dp.toFloat(),
-            resources.displayMetrics
-        ).toInt()
-    }
-
-    private fun configureSystemBars() {
+    private fun configureEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val darkBg = Color.parseColor("#08080c")
-        window.decorView.setBackgroundColor(darkBg)
+        window.decorView.setBackgroundColor(Color.parseColor("#08080c"))
         @Suppress("DEPRECATION")
-        window.statusBarColor = darkBg
+        window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
-        window.navigationBarColor = darkBg
+        window.navigationBarColor = Color.TRANSPARENT
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
 
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = false
         controller.isAppearanceLightNavigationBars = false
     }
 
-    private fun setupContainerInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+    private fun setupInsetBridge() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
             val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
 
-            val topInset = maxOf(systemBars.top, cutout.top)
-            val leftInset = maxOf(systemBars.left, cutout.left)
-            val rightInset = maxOf(systemBars.right, cutout.right)
+            val topPx = maxOf(systemBars.top, cutout.top)
+            val bottomBarPx = systemBars.bottom
+            val imeVisible = ime.bottom > bottomBarPx
 
-            // Keep 4px (4dp) breathing room above the keyboard when open,
-            // and stay completely above the 3-button / gesture nav bar when closed.
-            val imeVisible = ime.bottom > systemBars.bottom
-            val bottomInset = if (imeVisible) {
-                ime.bottom + dpToPx(4)
-            } else {
-                systemBars.bottom
-            }
+            safeTopDp = topPx / density
+            safeBottomDp = bottomBarPx / density
+            kbBottomDp = if (imeVisible) (ime.bottom / density) + 4f else 0f
 
-            view.updatePadding(
-                left = leftInset,
-                top = topInset,
-                right = rightInset,
-                bottom = bottomInset
-            )
+            // Keep WebView 100% edge-to-edge full screen — CSS handles inner content spacing!
+            injectInsetsToCss()
             windowInsets
         }
         ViewCompat.requestApplyInsets(rootContainer)
+    }
+
+    private fun injectInsetsToCss() {
+        if (!::webView.isInitialized) return
+        val top = safeTopDp
+        val bottom = safeBottomDp
+        val kb = kbBottomDp
+        val js = """
+            (function() {
+              var r = document.documentElement.style;
+              r.setProperty('--android-safe-top', '${top}px');
+              r.setProperty('--android-safe-bottom', '${bottom}px');
+              r.setProperty('--android-kb-bottom', '${kb}px');
+            })();
+        """.trimIndent()
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

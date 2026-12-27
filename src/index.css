@@ -1387,23 +1387,37 @@ html:not(.dark) .awakened-mode .glass-button:hover {
 
 /* Safe Area Global Utility Classes */
 .safe-area-top {
-  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  padding-top: var(--android-safe-top, env(safe-area-inset-top, 0px));
 }
 .safe-area-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0px);
+  padding-bottom: var(--android-safe-bottom, env(safe-area-inset-bottom, 0px));
 }
 .keyboard-safe-area-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset-bottom, 0px));
+  padding-bottom: max(
+    var(--android-kb-bottom, 0px),
+    var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)),
+    var(--keyboard-inset-bottom, 0px)
+  );
   transition: padding-bottom 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .input-keyboard-safe-area {
-  bottom: max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset-bottom, 0px));
+  bottom: max(
+    var(--android-kb-bottom, 0px),
+    var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)),
+    var(--keyboard-inset-bottom, 0px)
+  );
   transition: bottom 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .attachment-keyboard-safe-area {
-  padding-bottom: calc(16px + max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset-bottom, 0px)));
+  padding-bottom: calc(
+    16px + max(
+      var(--android-kb-bottom, 0px),
+      var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)),
+      var(--keyboard-inset-bottom, 0px)
+    )
+  );
   transition: padding-bottom 0.12s cubic-bezier(0.22, 1, 0.36, 1);
 }
 

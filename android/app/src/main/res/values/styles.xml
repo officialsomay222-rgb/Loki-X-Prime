@@ -11,13 +11,13 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <!-- Solid dark theme for the main Loki X Prime app (crisp white status & nav bar icons) -->
+    <!-- True edge-to-edge dark theme with transparent bars & crisp white system icons -->
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:windowBackground">#08080c</item>
-        <item name="android:statusBarColor">#08080c</item>
-        <item name="android:navigationBarColor">#08080c</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>

@@ -952,13 +952,11 @@ export default function App() {
         >
           {/* Header */}
           <header
-            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200/80 dark:border-white/[0.08] backdrop-blur-xl premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/85") : "bg-[#08080c]/92 text-white"}`}
+            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200/80 dark:border-white/[0.08] backdrop-blur-xl premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/85") : "bg-[#08080c]/88 text-white"}`}
             style={{
-              paddingTop: typeof window !== "undefined" && window.AndroidNative ? "0px" : "env(safe-area-inset-top, 0px)",
+              paddingTop: "var(--android-safe-top, env(safe-area-inset-top, 0px))",
               height:
-                typeof window !== "undefined" && window.AndroidNative
-                  ? "var(--header-height, 3.75rem)"
-                  : "calc(var(--header-height, 4rem) + env(safe-area-inset-top, 0px))",
+                "calc(var(--header-height, 3.75rem) + var(--android-safe-top, env(safe-area-inset-top, 0px)))",
             }}
           >
             <div className="flex items-center gap-2 sm:gap-4 flex-1">
@@ -1070,9 +1068,7 @@ export default function App() {
             <div
               style={{
                 height:
-                  typeof window !== "undefined" && window.AndroidNative
-                    ? "calc(var(--header-height, 3.75rem) + 8px)"
-                    : "calc(var(--header-height, 4rem) + 10px + env(safe-area-inset-top, 0px))",
+                  "calc(var(--header-height, 3.75rem) + 10px + var(--android-safe-top, env(safe-area-inset-top, 0px)))",
                 width: "100%",
                 flexShrink: 0,
               }}
@@ -1084,9 +1080,7 @@ export default function App() {
                 !currentSession || currentSession.messages.length === 0
                   ? {
                       minHeight:
-                        typeof window !== "undefined" && window.AndroidNative
-                          ? "calc(100% - (var(--header-height, 3.75rem) + 8px))"
-                          : "calc(100% - (var(--header-height, 4rem) + 10px + env(safe-area-inset-top, 0px)))",
+                        "calc(100% - (var(--header-height, 3.75rem) + 10px + var(--android-safe-top, env(safe-area-inset-top, 0px))))",
                     }
                   : {}
               }
