@@ -9,7 +9,7 @@ export interface SearchSource {
 
 export interface WebSearchResult {
   query: string;
-  provider: "tavily" | "serper" | "duckduckgo" | "wikipedia" | "none";
+  provider: "tavily" | "serper" | "bing-web" | "bing-news" | "google-news" | "wikipedia" | "none";
   answer?: string;
   sources: SearchSource[];
 }
@@ -22,17 +22,31 @@ export function extractDomain(rawUrl: string): string {
   }
 }
 
-export function cleanDuckDuckGoRedirect(href: string): string {
-  if (!href) return "";
+export function cleanBingNewsUrl(rawUrl: string): string {
+  if (!rawUrl) return "";
   try {
-    if (href.startsWith("//")) href = `https:${href}`;
-    const u = new URL(href);
-    const uddg = u.searchParams.get("uddg");
-    if (uddg) return decodeURIComponent(uddg);
-    return href;
+    const u = new URL(rawUrl);
+    if (u.hostname.endsWith("bing.com") && u.pathname.includes("apiclick.aspx")) {
+      const target = u.searchParams.get("url");
+      if (target) return decodeURIComponent(target);
+    }
+    return rawUrl;
   } catch {
-    return href;
+    return rawUrl;
   }
+}
+
+function stripHtml(input: string): string {
+  return String(input || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isNewsLikeQuery(query: string): boolean {
+  return /\b(news|today|latest|breaking|headline|headlines|update|updates|score|scores|match|live|weather|price|stock|release|current|2026|2027|aaj|khabar|taaza)\b/i.test(
+    query
+  );
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
@@ -105,31 +119,34 @@ async function searchWithSerper(query: string, apiKey: string): Promise<WebSearc
   }
 }
 
-async function searchWithDuckDuckGo(query: string): Promise<WebSearchResult | null> {
+async function searchWithBingRss(query: string, isNews: boolean): Promise<WebSearchResult | null> {
   try {
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const res = await fetchWithTimeout(url, {
-      method: "GET",
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
+    const endpoint = isNews
+      ? `https://www.bing.com/news/search?q=${encodeURIComponent(query)}&format=rss`
+      : `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss`;
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "GET",
+        headers: {
+          "User-Agent": "LokiXPrime/2.0 (https://loki-x-prime.vercel.app)",
+          Accept: "application/rss+xml, application/xml, text/xml;q=0.9",
+        },
       },
-    }, 8000);
+      7000
+    );
     if (!res.ok) return null;
-    const html = await res.text();
-    const $ = cheerio.load(html);
+    const xml = await res.text();
+    const $ = cheerio.load(xml, { xmlMode: true });
     const sources: SearchSource[] = [];
     const seen = new Set<string>();
 
-    $(".result").each((_i, el) => {
+    $("item").each((_i, el) => {
       if (sources.length >= 5) return;
-      const anchor = $(el).find(".result__a").first();
-      const title = anchor.text().trim();
-      const rawHref = anchor.attr("href") || "";
-      const cleanUrl = cleanDuckDuckGoRedirect(rawHref);
-      const snippet = $(el).find(".result__snippet").first().text().trim().slice(0, 320);
+      const title = $(el).find("title").first().text().trim();
+      const rawLink = $(el).find("link").first().text().trim();
+      const cleanUrl = isNews ? cleanBingNewsUrl(rawLink) : rawLink;
+      const snippet = stripHtml($(el).find("description").first().text()).slice(0, 320);
 
       if (title && cleanUrl.startsWith("http") && !seen.has(cleanUrl)) {
         seen.add(cleanUrl);
@@ -143,7 +160,56 @@ async function searchWithDuckDuckGo(query: string): Promise<WebSearchResult | nu
     });
 
     if (sources.length === 0) return null;
-    return { query, provider: "duckduckgo", sources };
+    return { query, provider: isNews ? "bing-news" : "bing-web", sources };
+  } catch {
+    return null;
+  }
+}
+
+async function searchWithGoogleNewsRss(query: string): Promise<WebSearchResult | null> {
+  try {
+    const endpoint = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-IN&gl=IN&ceid=IN:en`;
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "GET",
+        headers: {
+          "User-Agent": "LokiXPrime/2.0 (https://loki-x-prime.vercel.app)",
+          Accept: "application/rss+xml, application/xml, text/xml;q=0.9",
+        },
+      },
+      7000
+    );
+    if (!res.ok) return null;
+    const xml = await res.text();
+    const $ = cheerio.load(xml, { xmlMode: true });
+    const sources: SearchSource[] = [];
+    const seen = new Set<string>();
+
+    $("item").each((_i, el) => {
+      if (sources.length >= 5) return;
+      const title = $(el).find("title").first().text().trim();
+      const link = $(el).find("link").first().text().trim();
+      const sourceEl = $(el).find("source").first();
+      const sourceUrl = sourceEl.attr("url") || "";
+      const sourceName = sourceEl.text().trim();
+      const pubDate = $(el).find("pubDate").first().text().trim();
+      const rawDesc = stripHtml($(el).find("description").first().text());
+      const snippet = (rawDesc || `${sourceName ? sourceName + " — " : ""}${pubDate}`).slice(0, 320);
+
+      if (title && link.startsWith("http") && !seen.has(link)) {
+        seen.add(link);
+        sources.push({
+          title,
+          url: link,
+          snippet,
+          domain: sourceUrl ? extractDomain(sourceUrl) : extractDomain(link),
+        });
+      }
+    });
+
+    if (sources.length === 0) return null;
+    return { query, provider: "google-news", sources };
   } catch {
     return null;
   }
@@ -151,24 +217,27 @@ async function searchWithDuckDuckGo(query: string): Promise<WebSearchResult | nu
 
 async function searchWithWikipedia(query: string): Promise<WebSearchResult | null> {
   try {
-    const searchUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=3&namespace=0&format=json`;
-    const res = await fetchWithTimeout(searchUrl, {
-      headers: { "User-Agent": "LokiXPrime/2.0 (https://loki-x-prime.vercel.app)" },
-    }, 6000);
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`;
+    const res = await fetchWithTimeout(
+      searchUrl,
+      {
+        headers: { "User-Agent": "LokiXPrime/2.0 (https://loki-x-prime.vercel.app)" },
+      },
+      6000
+    );
     if (!res.ok) return null;
     const data: any = await res.json();
-    const titles: string[] = data?.[1] || [];
-    const descs: string[] = data?.[2] || [];
-    const urls: string[] = data?.[3] || [];
+    const items: any[] = data?.query?.search || [];
 
-    const sources: SearchSource[] = titles
-      .map((t, i) => ({
-        title: t,
-        url: urls[i] || `https://en.wikipedia.org/wiki/${encodeURIComponent(t)}`,
-        snippet: descs[i] || "",
+    const sources: SearchSource[] = items
+      .filter((item) => Boolean(item?.title))
+      .slice(0, 4)
+      .map((item) => ({
+        title: String(item.title),
+        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(item.title).replace(/ /g, "_"))}`,
+        snippet: stripHtml(item.snippet || "").slice(0, 320),
         domain: "wikipedia.org",
-      }))
-      .filter((s) => Boolean(s.title && s.url));
+      }));
 
     if (sources.length === 0) return null;
     return { query, provider: "wikipedia", sources };
@@ -195,11 +264,25 @@ export async function performWebSearch(query: string): Promise<WebSearchResult> 
     if (serperRes) return serperRes;
   }
 
-  const ddgRes = await searchWithDuckDuckGo(cleanQuery);
-  if (ddgRes) return ddgRes;
+  const newsFirst = isNewsLikeQuery(cleanQuery);
+  const attempts = newsFirst
+    ? [
+        () => searchWithBingRss(cleanQuery, true),
+        () => searchWithGoogleNewsRss(cleanQuery),
+        () => searchWithBingRss(cleanQuery, false),
+        () => searchWithWikipedia(cleanQuery),
+      ]
+    : [
+        () => searchWithBingRss(cleanQuery, false),
+        () => searchWithBingRss(cleanQuery, true),
+        () => searchWithGoogleNewsRss(cleanQuery),
+        () => searchWithWikipedia(cleanQuery),
+      ];
 
-  const wikiRes = await searchWithWikipedia(cleanQuery);
-  if (wikiRes) return wikiRes;
+  for (const run of attempts) {
+    const result = await run();
+    if (result) return result;
+  }
 
   return { query: cleanQuery, provider: "none", sources: [] };
 }

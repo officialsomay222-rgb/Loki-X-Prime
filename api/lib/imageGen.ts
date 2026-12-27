@@ -151,13 +151,16 @@ async function generateWithHuggingFace(
         },
         25000
       );
-      if (!res.ok) continue;
+      if (!res.ok) {
+        console.warn(`HuggingFace image endpoint failed with HTTP ${res.status}`);
+        continue;
+      }
       const dataUrl = await responseToDataUrl(res, "image/png");
       if (dataUrl) {
         return { imageUrl: dataUrl, provider: "huggingface-flux", aspectRatio, width, height };
       }
-    } catch {
-      // Try next HF model
+    } catch (err: any) {
+      console.warn(`HuggingFace image error: ${err?.name || "error"}`);
     }
   }
   return null;

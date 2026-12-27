@@ -136,7 +136,7 @@ app.get("/api/status", (_req, res) => {
           : hf
             ? "huggingface-flux"
             : "pollinations-fallback",
-      searchPrimary: tavily ? "tavily" : serper ? "serper" : "duckduckgo-free",
+      searchPrimary: tavily ? "tavily" : serper ? "serper" : "bing-rss-free",
       cloudflareImage,
       pollinationsV2,
       tavily,
@@ -340,7 +340,17 @@ async function streamGemini(params: {
       if (emitted) return true;
     } catch (err: any) {
       lastError = err;
-      console.warn(`Gemini model ${modelName} failed:`, err?.message || err);
+      const errMsg = String(err?.message || "");
+      const status = Number(err?.status || err?.statusCode || 0);
+      console.warn(`Gemini model ${modelName} failed:`, errMsg);
+      if (
+        status === 401 ||
+        status === 403 ||
+        errMsg.includes("API_KEY_INVALID") ||
+        errMsg.toLowerCase().includes("api key not valid")
+      ) {
+        break;
+      }
     }
   }
 
@@ -477,7 +487,7 @@ app.post("/api/chat", async (req, res) => {
     let enrichedSystem = systemInstruction || "";
     let searchSources: any[] = [];
 
-    // Free-tier live web search (works even with ZERO search API keys via DuckDuckGo + Wikipedia)
+    // Free-tier live web search (works even with ZERO search API keys via Bing RSS + Google News RSS + Wikipedia)
     if (searchGrounding && String(message).trim().length > 0) {
       const searchResult = await performWebSearch(String(message));
       if (searchResult.sources.length > 0 || searchResult.answer) {
