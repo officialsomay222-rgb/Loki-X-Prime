@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,11 +25,12 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 
 class MainActivity : ComponentActivity() {
@@ -39,12 +41,13 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        configureSystemBars()
         requestAudioPermissions()
 
         webView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#08080c"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -99,7 +102,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(webView)
-        setupKeyboardInsets()
+        setupProperInsets()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -110,6 +113,44 @@ class MainActivity : ComponentActivity() {
                 }
             }
         })
+    }
+
+    private fun configureSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val darkBg = Color.parseColor("#08080c")
+        window.decorView.setBackgroundColor(darkBg)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = darkBg
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = darkBg
+
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+    }
+
+    private fun setupProperInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
+            val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+
+            // Never let UI hide under 3-button nav bar, gesture bar, camera notch, OR keyboard
+            val topInset = maxOf(systemBars.top, cutout.top)
+            val bottomInset = maxOf(ime.bottom, systemBars.bottom)
+            val leftInset = maxOf(systemBars.left, cutout.left)
+            val rightInset = maxOf(systemBars.right, cutout.right)
+
+            view.updatePadding(
+                left = leftInset,
+                top = topInset,
+                right = rightInset,
+                bottom = bottomInset
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(webView)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,8 +166,6 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return BASE_URL
 
         return when (intent.action) {
-            Intent.ACTION_ASSIST -> "$BASE_URL/?action=ask&source=assistant"
-            Intent.ACTION_VOICE_COMMAND -> "$BASE_URL/?action=voice&source=assistant"
             Intent.ACTION_SEND -> {
                 val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 if (sharedText.isNotBlank()) {
@@ -149,9 +188,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == FILE_CHOOSER_RESULT_CODE) {
             if (fileUploadCallback == null) {
+                @Suppress("DEPRECATION")
                 super.onActivityResult(requestCode, resultCode, data)
                 return
             }
@@ -169,6 +210,7 @@ class MainActivity : ComponentActivity() {
             fileUploadCallback?.onReceiveValue(results)
             fileUploadCallback = null
         } else {
+            @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
@@ -192,22 +234,6 @@ class MainActivity : ComponentActivity() {
             ActivityCompat.requestPermissions(this, permissions.toTypedArray(), 101)
         }
     }
-
-    private fun setupKeyboardInsets() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-
-        webView.setOnApplyWindowInsetsListener { view, insets ->
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-
-            view.updatePadding(
-                bottom = ime.bottom,
-                top = systemBars.top
-            )
-            insets
-        }
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-    }
 }
 
 class WebAppInterface(private val mContext: Context) {
@@ -229,8 +255,34 @@ class WebAppInterface(private val mContext: Context) {
     }
 
     @JavascriptInterface
+    fun closeAssistant() {
+        if (mContext is Activity) {
+            mContext.runOnUiThread {
+                mContext.finish()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openFullApp() {
+        try {
+            val intent = Intent(mContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            mContext.startActivity(intent)
+            if (mContext is AssistantActivity) {
+                mContext.runOnUiThread {
+                    mContext.finish()
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @JavascriptInterface
     fun hapticTap() {
         try {
+            @Suppress("DEPRECATION")
             val vibrator = mContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -239,7 +291,6 @@ class WebAppInterface(private val mContext: Context) {
                 vibrator.vibrate(18)
             }
         } catch (_: Exception) {
-            // Ignore haptic errors on devices without vibrator
         }
     }
 }

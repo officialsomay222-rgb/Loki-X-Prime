@@ -9,6 +9,7 @@
 
 # Keep Android components referenced by AndroidManifest.xml
 -keep public class com.lokiprimex.app.MainActivity { *; }
+-keep public class com.lokiprimex.app.AssistantActivity { *; }
 -keep public class com.lokiprimex.app.LokiQuickWidget { *; }
 -keep public class com.lokiprimex.app.LokiTileService { *; }
 

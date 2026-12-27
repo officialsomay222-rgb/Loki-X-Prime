@@ -646,9 +646,28 @@ export default function App() {
   }
 
   if (isAssistantMode) {
+    if (typeof document !== "undefined") {
+      document.documentElement.style.background = "transparent";
+      document.body.style.background = "transparent";
+    }
     return (
-      <div className={`app-wrapper ${theme} ${fontClass} bg-transparent`}>
-        <AssistantOverlay onClose={() => setIsAssistantMode(false)} />
+      <div className={`app-wrapper ${theme} ${fontClass}`} style={{ background: "transparent" }}>
+        <AssistantOverlay
+          onClose={() => {
+            if (window.AndroidNative?.closeAssistant) {
+              window.AndroidNative.closeAssistant();
+            } else {
+              setIsAssistantMode(false);
+            }
+          }}
+          onExpand={() => {
+            if (window.AndroidNative?.openFullApp) {
+              window.AndroidNative.openFullApp();
+            } else {
+              setIsAssistantMode(false);
+            }
+          }}
+        />
       </div>
     );
   }
@@ -933,11 +952,13 @@ export default function App() {
         >
           {/* Header */}
           <header
-            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200/80 dark:border-white/[0.06] backdrop-blur-xl premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/82") : "bg-[#08080c]/82"}`}
+            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200/80 dark:border-white/[0.08] backdrop-blur-xl premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/85") : "bg-[#08080c]/92 text-white"}`}
             style={{
-              paddingTop: "max(env(safe-area-inset-top, 0px), 10px)",
+              paddingTop: typeof window !== "undefined" && window.AndroidNative ? "0px" : "env(safe-area-inset-top, 0px)",
               height:
-                "calc(var(--header-height, 4rem) + max(env(safe-area-inset-top, 0px), 10px))",
+                typeof window !== "undefined" && window.AndroidNative
+                  ? "var(--header-height, 3.75rem)"
+                  : "calc(var(--header-height, 4rem) + env(safe-area-inset-top, 0px))",
             }}
           >
             <div className="flex items-center gap-2 sm:gap-4 flex-1">
@@ -1049,7 +1070,9 @@ export default function App() {
             <div
               style={{
                 height:
-                  "calc(var(--header-height, 4rem) + 12px + max(env(safe-area-inset-top, 0px), 10px))",
+                  typeof window !== "undefined" && window.AndroidNative
+                    ? "calc(var(--header-height, 3.75rem) + 8px)"
+                    : "calc(var(--header-height, 4rem) + 10px + env(safe-area-inset-top, 0px))",
                 width: "100%",
                 flexShrink: 0,
               }}
@@ -1061,7 +1084,9 @@ export default function App() {
                 !currentSession || currentSession.messages.length === 0
                   ? {
                       minHeight:
-                        "calc(100% - (var(--header-height, 4rem) + 12px + max(env(safe-area-inset-top, 0px), 10px)))",
+                        typeof window !== "undefined" && window.AndroidNative
+                          ? "calc(100% - (var(--header-height, 3.75rem) + 8px))"
+                          : "calc(100% - (var(--header-height, 4rem) + 10px + env(safe-area-inset-top, 0px)))",
                     }
                   : {}
               }

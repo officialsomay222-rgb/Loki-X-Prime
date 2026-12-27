@@ -5,6 +5,8 @@ interface Window {
   AndroidNative?: {
     showToast: (message: string) => void;
     openAssistantSettings?: () => void;
+    closeAssistant?: () => void;
+    openFullApp?: () => void;
     hapticTap?: () => void;
   };
 }

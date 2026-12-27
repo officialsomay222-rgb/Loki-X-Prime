@@ -50,8 +50,20 @@
         user-select: auto !important;
       }
     </style>
+    <script>
+      if (window.location.search.indexOf('assistant=true') !== -1) {
+        document.documentElement.style.background = 'transparent';
+        document.documentElement.style.backgroundColor = 'transparent';
+      }
+    </script>
   </head>
   <body>
+    <script>
+      if (window.location.search.indexOf('assistant=true') !== -1) {
+        document.body.style.background = 'transparent';
+        document.body.style.backgroundColor = 'transparent';
+      }
+    </script>
     <div id="root">
       <div
         style="
