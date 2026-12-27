@@ -933,11 +933,11 @@ export default function App() {
         >
           {/* Header */}
           <header
-            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200 dark:border-white/5 backdrop-blur-md premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/80") : "bg-[#08080c]/80"}`}
+            className={`absolute top-0 left-0 right-0 flex items-center justify-between px-3 sm:px-8 border-b border-slate-200/80 dark:border-white/[0.06] backdrop-blur-xl premium-shadow z-30 shrink-0 ${resolvedTheme === "light" ? (isAwakened ? "bg-white/90" : "bg-white/82") : "bg-[#08080c]/82"}`}
             style={{
-              paddingTop: "clamp(24px, env(safe-area-inset-top, 0px), 48px)",
+              paddingTop: "max(env(safe-area-inset-top, 0px), 10px)",
               height:
-                "calc(var(--header-height, 4rem) + clamp(24px, env(safe-area-inset-top, 0px), 48px))",
+                "calc(var(--header-height, 4rem) + max(env(safe-area-inset-top, 0px), 10px))",
             }}
           >
             <div className="flex items-center gap-2 sm:gap-4 flex-1">
@@ -945,7 +945,7 @@ export default function App() {
                 <button
                   onClick={() => setIsSidebarOpen(true)}
                   aria-label="Open Sidebar"
-                  className="p-2 sm:p-2.5 hover:bg-slate-200 dark:hover:bg-white/10 rounded-lg transition-colors text-slate-600 dark:text-white"
+                  className="tactile-btn p-2 sm:p-2.5 hover:bg-slate-200/80 dark:hover:bg-white/10 rounded-xl text-slate-600 dark:text-white"
                 >
                   <PanelLeftOpen className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
@@ -1027,7 +1027,7 @@ export default function App() {
               ) : (
                 <button
                   onClick={() => setShowSignInOverlay(true)}
-                  className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold rounded-lg shadow-[0_0_15px_rgba(0,242,255,0.4)] hover:shadow-[0_0_25px_rgba(0,242,255,0.6)] transition-all hover:scale-105 active:scale-95"
+                  className="tactile-btn px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-sm font-bold rounded-xl shadow-[0_0_15px_rgba(0,242,255,0.35)] hover:shadow-[0_0_24px_rgba(0,242,255,0.55)]"
                 >
                   Sign Up
                 </button>
@@ -1038,7 +1038,7 @@ export default function App() {
           {/* Chat Area - Scrollable */}
           <div
             ref={scrollContainerRef}
-            className={`flex-1 overflow-x-hidden custom-scrollbar relative w-full transform-gpu ${!currentSession || currentSession.messages.length === 0 ? "overflow-hidden" : "overflow-y-auto overscroll-contain"}`}
+            className="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain loki-scroll relative w-full transform-gpu"
             style={{
               WebkitOverflowScrolling: "touch",
               transform: "translateZ(0)",
@@ -1049,44 +1049,37 @@ export default function App() {
             <div
               style={{
                 height:
-                  "calc(var(--header-height, 4rem) + 16px + clamp(24px, env(safe-area-inset-top, 0px), 48px))",
+                  "calc(var(--header-height, 4rem) + 12px + max(env(safe-area-inset-top, 0px), 10px))",
                 width: "100%",
                 flexShrink: 0,
               }}
             ></div>
 
             <div
-              className={`w-full ${appWidthClass} mx-auto px-3 sm:px-6 h-full flex flex-col ${!currentSession || currentSession.messages.length === 0 ? "justify-center items-center" : "pt-4 space-y-6 sm:space-y-8"}`}
+              className={`w-full ${appWidthClass} mx-auto px-3 sm:px-6 min-h-full flex flex-col ${!currentSession || currentSession.messages.length === 0 ? "justify-center items-center pb-36 sm:pb-40" : "pt-4 space-y-6 sm:space-y-8"}`}
               style={
                 !currentSession || currentSession.messages.length === 0
                   ? {
-                      height:
-                        "calc(100% - (var(--header-height, 4rem) + 16px + clamp(24px, env(safe-area-inset-top, 0px), 48px)))",
+                      minHeight:
+                        "calc(100% - (var(--header-height, 4rem) + 12px + max(env(safe-area-inset-top, 0px), 10px)))",
                     }
                   : {}
               }
             >
               {!currentSession || currentSession.messages.length === 0 ? (
                 <motion.div
-                  initial={{ opacity: 0, y: 40 }}
+                  initial={{ opacity: 0, y: 24 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex flex-col items-center justify-center text-center space-y-8 w-full h-full touch-none select-none"
-                  onTouchMove={(e) => e.preventDefault()} // CRITICAL: Stop pull-to-refresh/scroll on empty state
+                  transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex flex-col items-center justify-center text-center gap-6 sm:gap-7 w-full max-w-2xl mx-auto py-4 select-none"
                 >
                   <div
-                    className={`relative flex justify-center items-center transition-all duration-700 ${isAwakened ? "w-full max-w-[480px] sm:max-w-[700px] aspect-[2/1]" : "w-full max-w-[200px] sm:max-w-[280px] aspect-[2/1]"}`}
-                    style={{
-
-                    }}
+                    className={`relative flex justify-center items-center transition-all duration-700 ${isAwakened ? "w-full max-w-[360px] sm:max-w-[520px] aspect-[2/1]" : "w-full max-w-[160px] sm:max-w-[220px] aspect-[2/1]"}`}
                   >
                     {isAwakened ? (
                       <div className="relative w-full h-full awakened-logo-container flex items-center justify-center">
-                        {/* Hardware-accelerated RGB Aura Border */}
                         <div className="absolute inset-0 awakened-logo-aura"></div>
-                        {/* Sweeping Shine Overlay */}
                         <div className="absolute inset-0 awakened-logo-shine"></div>
-                        {/* Main Transparent Logo */}
                         <img
                           src="/Picsart_26-03-05_20-52-27-601.png"
                           alt="Loki Prime Logo"
@@ -1097,15 +1090,10 @@ export default function App() {
                       <InfinityLogo />
                     )}
                   </div>
-                  <div
-                    className="relative"
-                    style={{
-                      transition: "opacity 0.3s ease, max-height 0.3s ease",
-                      overflow: "hidden",
-                    }}
-                  >
+
+                  <div className="relative space-y-1.5 px-2">
                     <p
-                      className={`text-slate-500 dark:text-[#6b6b80] tracking-[4px] sm:tracking-[8px] text-[0.65rem] sm:text-xs font-montserrat font-bold uppercase drop-shadow-sm px-4 transition-all duration-1000 ${isAwakened ? (resolvedTheme === "light" ? "text-cyan-600 animate-pulse" : "text-cyan-300 animate-pulse") : "opacity-80 hover:opacity-100"}`}
+                      className={`text-slate-500 dark:text-[#7c8299] tracking-[3px] sm:tracking-[6px] text-[0.62rem] sm:text-[0.7rem] font-montserrat font-bold uppercase transition-all duration-700 ${isAwakened ? (resolvedTheme === "light" ? "text-cyan-600 animate-pulse" : "text-cyan-300 animate-pulse") : ""}`}
                       style={
                         isAwakened
                           ? { textShadow: "0 0 15px rgba(0,242,255,0.6)" }
@@ -1114,11 +1102,79 @@ export default function App() {
                     >
                       {isAwakened
                         ? "SYSTEM AWAKENED. AWAITING INPUT."
-                        : `AWAITING COMMAND, ${commanderName.toUpperCase()}.`}
+                        : `WELCOME BACK, ${commanderName.toUpperCase()}.`}
                     </p>
-                    {isAwakened && (
-                      <div className="absolute -inset-4 bg-cyan-500/5 blur-xl rounded-full -z-10 animate-pulse"></div>
-                    )}
+                    <h2 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                      What should we create today?
+                    </h2>
+                  </div>
+
+                  {/* Quick-Start Action Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 w-full px-1">
+                    {[
+                      {
+                        label: "Code & UI",
+                        hint: "Build fast",
+                        icon: Rocket,
+                        accent: "text-cyan-500 bg-cyan-500/12 border-cyan-500/20",
+                        onClick: () => {
+                          inputRef.current?.setInput("Build a modern responsive UI for ");
+                          inputRef.current?.focus();
+                          window.AndroidNative?.hapticTap?.();
+                        },
+                      },
+                      {
+                        label: "Image Studio",
+                        hint: "Create visuals",
+                        icon: ImageIcon,
+                        accent: "text-purple-500 bg-purple-500/12 border-purple-500/20",
+                        onClick: () => {
+                          inputRef.current?.setImageMode?.(true);
+                          inputRef.current?.focus();
+                          window.AndroidNative?.hapticTap?.();
+                        },
+                      },
+                      {
+                        label: "Live Voice",
+                        hint: "Talk naturally",
+                        icon: Volume2,
+                        accent: "text-emerald-500 bg-emerald-500/12 border-emerald-500/20",
+                        onClick: () => {
+                          inputRef.current?.openVoiceLive?.();
+                          window.AndroidNative?.hapticTap?.();
+                        },
+                      },
+                      {
+                        label: "Brainstorm",
+                        hint: "Fresh ideas",
+                        icon: Palette,
+                        accent: "text-amber-500 bg-amber-500/12 border-amber-500/20",
+                        onClick: () => {
+                          inputRef.current?.setInput("Give me 5 creative ideas for ");
+                          inputRef.current?.focus();
+                          window.AndroidNative?.hapticTap?.();
+                        },
+                      },
+                    ].map((card) => (
+                      <button
+                        key={card.label}
+                        type="button"
+                        onClick={card.onClick}
+                        className="tactile-btn group flex flex-col items-start gap-2.5 p-3.5 rounded-2xl text-left bg-white/80 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.08] hover:border-cyan-500/35 shadow-sm hover:shadow-md transition-all"
+                      >
+                        <div className={`w-8 h-8 rounded-xl border flex items-center justify-center ${card.accent}`}>
+                          <card.icon className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white leading-tight">
+                            {card.label}
+                          </div>
+                          <div className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">
+                            {card.hint}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
                   </div>
                 </motion.div>
               ) : (

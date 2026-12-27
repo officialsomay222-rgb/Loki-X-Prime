@@ -56,16 +56,18 @@ const MarkdownCode = ({ node, inline, className, children, codeTheme = 'default'
   const bgClass = codeTheme === 'matrix' ? '#0d1a0d' : codeTheme === 'neon' ? '#0a0a1a' : '#0d0d12';
 
   return !inline && match ? (
-    <div className={`rounded-md overflow-hidden my-4 border shadow-lg ${codeTheme === 'matrix' ? 'border-[#00ff00]/20' : codeTheme === 'neon' ? 'border-[#00f0ff]/20' : 'border-white/10'}`}>
-      <div className={`text-xs px-4 py-1.5 flex justify-between items-center border-b ${headerClass}`}>
-        <span className={codeTheme === 'matrix' || codeTheme === 'neon' ? 'font-bold tracking-wider' : ''}>{match[1]}</span>
+    <div className={`rounded-xl overflow-hidden my-4 border shadow-lg ${codeTheme === 'matrix' ? 'border-[#00ff00]/25' : codeTheme === 'neon' ? 'border-[#00f0ff]/25' : 'border-white/10'}`}>
+      <div className={`text-xs px-3.5 py-2 flex justify-between items-center border-b ${headerClass}`}>
+        <span className="font-mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/5 font-semibold">
+          {match[1]}
+        </span>
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-white transition-colors p-1 rounded-md focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+          className="tactile-btn flex items-center gap-1.5 hover:text-white transition-colors px-2 py-1 rounded-lg hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
           title="Copy code" aria-label="Copy code"
         >
-          {isCopied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
-          <span className="text-[10px] uppercase font-bold">{isCopied ? 'Copied' : 'Copy'}</span>
+          {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+          <span className="text-[10px] uppercase font-bold tracking-wide">{isCopied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
       <SyntaxHighlighter
@@ -74,13 +76,13 @@ const MarkdownCode = ({ node, inline, className, children, codeTheme = 'default'
         style={vscDarkPlus}
         language={match[1]}
         PreTag="div"
-        customStyle={{ margin: 0, background: bgClass, padding: "1rem" }}
+        customStyle={{ margin: 0, background: bgClass, padding: "1rem", fontSize: "0.875rem", lineHeight: 1.6 }}
       />
     </div>
   ) : (
     <code
       {...props}
-      className={`${className} ${codeTheme === 'matrix' ? 'bg-[#00ff00]/10 text-[#00ff00]' : codeTheme === 'neon' ? 'bg-[#00f0ff]/10 text-[#00f0ff]' : 'bg-black/20 dark:bg-white/10 text-white'} px-1.5 py-0.5 rounded-md font-mono text-sm`}
+      className={`${className || ""} ${codeTheme === 'matrix' ? 'bg-[#00ff00]/10 text-[#00ff00]' : codeTheme === 'neon' ? 'bg-[#00f0ff]/10 text-[#00f0ff]' : 'bg-slate-200/80 dark:bg-white/10 text-slate-900 dark:text-cyan-200'} px-1.5 py-0.5 rounded-md font-mono text-[0.88em]`}
     >
       {children}
     </code>
