@@ -1,9 +1,38 @@
-import { GoogleGenAI, Type, ThinkingLevel, Modality, GenerateContentConfig } from "@google/genai";
+import { GoogleGenAI, Modality } from "@google/genai";
+
+export interface SearchSource {
+  title: string;
+  url: string;
+  snippet?: string;
+  domain: string;
+}
+
+export interface StreamEvent {
+  text?: string;
+  sources?: SearchSource[];
+  meta?: { provider: string; model: string };
+}
+
+export interface ProviderStatus {
+  ok: boolean;
+  version: string;
+  engines: {
+    gemini: boolean;
+    groq: boolean;
+    huggingface: boolean;
+    imagePrimary: string;
+    searchPrimary: string;
+    cloudflareImage: boolean;
+    pollinationsV2: boolean;
+    tavily: boolean;
+    serper: boolean;
+  };
+}
 
 const getApiKey = () => {
-  // Only use VITE_ prefixed keys on the client to avoid leaking server-side secrets
-  let key = (import.meta as any).env?.VITE_GEMINI_API_KEY || 
-         (import.meta as any).env?.VITE_GOOGLE_AI_KEY;
+  const key =
+    (import.meta as any).env?.VITE_GEMINI_API_KEY ||
+    (import.meta as any).env?.VITE_GOOGLE_AI_KEY;
   if (key && (key.includes("MY_GEMINI") || key.includes("YOUR_"))) return undefined;
   return key;
 };
@@ -11,24 +40,25 @@ const getApiKey = () => {
 export const generateChatResponse = async (params: {
   message: string;
   history: { role: string; content: string }[];
-  mode: 'fast' | 'pro' | 'happy';
+  mode: "fast" | "pro" | "happy";
   thinkingMode: boolean;
   searchGrounding: boolean;
   systemInstruction: string;
   temperature?: number;
   topP?: number;
   topK?: number;
-  attachments?: { data: string, mimeType: string }[];
-}) => {
-  // All chat responses are now routed through the backend to ensure security of API keys
-  const response = await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  attachments?: { data: string; mimeType: string }[];
+  signal?: AbortSignal;
+}): Promise<AsyncGenerator<StreamEvent>> => {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: params.signal,
     body: JSON.stringify({
       message: params.message,
       history: params.history?.map((msg) => ({
         role: msg.role,
-        parts: [{ text: msg.content }]
+        parts: [{ text: msg.content }],
       })),
       mode: params.mode,
       systemInstruction: params.systemInstruction,
@@ -37,7 +67,7 @@ export const generateChatResponse = async (params: {
       topK: params.topK,
       thinkingMode: params.thinkingMode,
       searchGrounding: params.searchGrounding,
-      attachments: params.attachments
+      attachments: params.attachments,
     }),
   });
 
@@ -46,11 +76,13 @@ export const generateChatResponse = async (params: {
     try {
       const errData = await response.json();
       if (errData.error) {
-        errorMsg = typeof errData.error === 'string' ? errData.error : JSON.stringify(errData.error);
+        errorMsg = typeof errData.error === "string" ? errData.error : JSON.stringify(errData.error);
       } else if (errData.message) {
         errorMsg = errData.message;
       }
-    } catch (e) {}
+    } catch {
+      // ignore json parse failure
+    }
     throw new Error(errorMsg);
   }
 
@@ -61,160 +93,174 @@ export const generateChatResponse = async (params: {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
 
-  async function* streamResponse() {
+  async function* streamResponse(): AsyncGenerator<StreamEvent> {
     let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
 
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n\n');
-      buffer = lines.pop() || "";
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n\n");
+        buffer = lines.pop() || "";
 
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const dataStr = line.slice(6);
-          if (dataStr === '[DONE]') return;
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const dataStr = line.slice(6).trim();
+          if (dataStr === "[DONE]") return;
 
-          let data;
+          let data: any;
           try {
             data = JSON.parse(dataStr);
-          } catch (e) {
+          } catch {
             continue;
           }
 
           if (data.error) {
-            if (typeof data.error === 'string' && data.error.includes("Groq or HuggingFace API Key is missing")) {
-              yield { text: "Commander, your Groq or HuggingFace API key is missing. Please add 'GROQ_API_KEY' or 'HF_TOKEN' to your AI Studio Secrets to enable Pro/Happy models." };
-              return;
-            } else if (typeof data.error === 'string' && data.error.includes("Groq API Key is missing")) {
-              yield { text: "Commander, your Groq API key is missing. Please add 'GROQ_API_KEY' to your AI Studio Secrets to enable Pro/Happy models." };
-              return;
-            }
-            throw new Error(typeof data.error === 'string' ? data.error : JSON.stringify(data.error));
+            throw new Error(typeof data.error === "string" ? data.error : JSON.stringify(data.error));
+          }
+
+          if (Array.isArray(data.sources) && data.sources.length > 0) {
+            yield { sources: data.sources };
+          }
+          if (data.meta) {
+            yield { meta: data.meta };
           }
           if (data.text) {
             yield { text: data.text };
           }
         }
       }
+    } finally {
+      reader.releaseLock();
     }
   }
+
   return streamResponse();
 };
 
-export const generateImage = async (prompt: string, _size: '1K' | '2K' | '4K' = '1K') => {
-  const response = await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: prompt,
-      mode: 'image'
-    }),
+export const generateImage = async (
+  prompt: string,
+  _size: "1K" | "2K" | "4K" = "1K",
+  aspectRatio: "1:1" | "16:9" | "9:16" | "4:3" = "1:1",
+  signal?: AbortSignal
+): Promise<{ imageUrl: string; provider: string }> => {
+  const response = await fetch("/api/image", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({ prompt, aspectRatio }),
   });
 
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    let errorMsg = `Server returned ${response.status}`;
-    try {
-      const errData = await response.json();
-      if (errData.error) {
-        errorMsg = typeof errData.error === 'string' ? errData.error : JSON.stringify(errData.error);
-      } else if (errData.message) {
-        errorMsg = errData.message;
-      }
-    } catch (e) {}
-    throw new Error(errorMsg);
+    throw new Error(data?.error || `Image generation failed (${response.status})`);
+  }
+  if (!data?.imageUrl) {
+    throw new Error("No image returned by server.");
   }
 
-  if (!response.body) {
-    throw new Error("No response body returned from server.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let base64Result = "";
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n\n');
-    buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      if (line.startsWith('data: ')) {
-        const dataStr = line.slice(6);
-        if (dataStr === '[DONE]') break;
-
-        let data;
-        try {
-          data = JSON.parse(dataStr);
-        } catch (e) {
-          continue;
-        }
-
-        if (data.error) {
-          throw new Error(typeof data.error === 'string' ? data.error : JSON.stringify(data.error));
-        }
-        if (data.text) {
-          const match = data.text.match(/\!\[.*?\]\((.*)\)/);
-          if (match && match[1]) {
-            base64Result = match[1];
-          } else {
-             base64Result = data.text;
-          }
-        }
-      }
-    }
-  }
-
-  if (!base64Result) {
-    throw new Error("Failed to extract image data from server response.");
-  }
-
-  return base64Result;
+  return {
+    imageUrl: data.imageUrl,
+    provider: data.provider || "flux",
+  };
 };
 
-export const transcribeAudio = async (audioBase64: string, mimeType: string) => {
-  const response = await fetch('/api/transcribe', {
-    method: 'POST',
+export const fetchProviderStatus = async (): Promise<ProviderStatus | null> => {
+  try {
+    const res = await fetch("/api/status");
+    if (!res.ok) return null;
+    return (await res.json()) as ProviderStatus;
+  } catch {
+    return null;
+  }
+};
+
+export const transcribeAudio = async (audioBase64: string, mimeType: string): Promise<string> => {
+  const response = await fetch("/api/transcribe", {
+    method: "POST",
     headers: {
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
     },
     body: JSON.stringify({ audioBase64, mimeType }),
   });
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(data.error || `Server responded with ${response.status}`);
   }
 
-  return data.text;
+  return data.text || "";
 };
 
-export const connectLiveSession = (callbacks: {
-  onopen: () => void;
-  onmessage: (message: any) => void;
-  onerror: (error: any) => void;
-  onclose: () => void;
-}, systemInstruction?: string) => {
+export const speakText = async (text: string): Promise<void> => {
+  const cleanText = text
+    .replace(/```[\s\S]*?```/g, "code block")
+    .replace(/!\[.*?\]\(.*?\)/g, "")
+    .replace(/[#*_`~]/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+  if (!cleanText) return;
+
+  // Try Gemini 3.8 Flash TTS backend first
+  try {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cleanText.slice(0, 1200) }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.audioBase64) {
+        const mime = data.mimeType || "audio/wav";
+        const audio = new Audio(`data:${mime};base64,${data.audioBase64}`);
+        await audio.play();
+        return;
+      }
+    }
+  } catch {
+    // Fall back to device speech synthesis
+  }
+
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleanText.slice(0, 1500));
+    utterance.rate = 1.02;
+    utterance.pitch = 1.0;
+    window.speechSynthesis.speak(utterance);
+  }
+};
+
+export const connectLiveSession = (
+  callbacks: {
+    onopen: () => void;
+    onmessage: (message: any) => void;
+    onerror: (error: any) => void;
+    onclose: () => void;
+  },
+  systemInstruction?: string
+) => {
   const apiKey = getApiKey();
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not set. Please set VITE_GEMINI_API_KEY in your environment to use Live Voice.");
+  if (!apiKey) {
+    throw new Error(
+      "Live Voice needs a Gemini Live key or use the Mic dictation button (Groq Whisper, 100% free)."
+    );
+  }
 
   const ai = new GoogleGenAI({ apiKey });
-  
+
   return ai.live.connect({
-    model: "models/gemini-2.0-flash",
+    model: "gemini-live-1",
     callbacks,
     config: {
       responseModalities: [Modality.AUDIO],
       speechConfig: {
         voiceConfig: { prebuiltVoiceConfig: { voiceName: "Zephyr" } },
       },
-      systemInstruction: systemInstruction || "You are LOKI PRIME X. You are having a real-time voice conversation with your Commander. Be chill, helpful, and respond in Hinglish.",
+      systemInstruction:
+        systemInstruction ||
+        "You are LOKI X PRIME. You are having a real-time voice conversation with your Commander. Be sharp, chill, helpful, and reply naturally in Hinglish or English.",
     },
   });
 };

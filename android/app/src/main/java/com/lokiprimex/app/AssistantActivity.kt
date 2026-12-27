@@ -1,7 +1,9 @@
 package com.lokiprimex.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -10,11 +12,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,8 +27,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.updatePadding
 
 /**
- * 100% transparent floating Activity that shows ONLY the floating response card
- * and pill-shaped input bar above the 3-button nav bar / keyboard.
+ * 100% transparent floating Activity that shows ONLY the floating response card,
+ * quick chips, and pure pill-shaped input bar above the 3-button nav bar / keyboard.
  * Shares the exact same WebView origin / IndexedDB as MainActivity for instant sync.
  */
 class AssistantActivity : ComponentActivity() {
@@ -35,12 +40,18 @@ class AssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        requestMicPermissionIfNeeded()
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.navigationBarColor = Color.TRANSPARENT
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = false
@@ -66,6 +77,8 @@ class AssistantActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
+                cacheMode = WebSettings.LOAD_DEFAULT
                 useWideViewPort = true
                 setSupportZoom(false)
                 mediaPlaybackRequiresUserGesture = false
@@ -93,7 +106,7 @@ class AssistantActivity : ComponentActivity() {
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
 
             val imeVisible = ime.bottom > systemBars.bottom
-            // Lift floating pill cleanly above keyboard (+4dp gap) or comfortably above 3-button nav bar (+10dp lift)
+            // Lift floating pill cleanly above keyboard (+4dp gap) or safely above 3-button nav bar (+10dp lift)
             val bottomInset = if (imeVisible) {
                 ime.bottom + dpToPx(4)
             } else {
@@ -115,6 +128,12 @@ class AssistantActivity : ComponentActivity() {
                 finish()
             }
         })
+    }
+
+    private fun requestMicPermissionIfNeeded() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 202)
+        }
     }
 
     private fun dpToPx(dp: Int): Int {

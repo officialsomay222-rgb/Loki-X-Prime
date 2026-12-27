@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { 
   generateChatResponse, 
   generateImage, 
-  transcribeAudio 
+  type SearchSource,
 } from '../services/geminiService';
 
 export type Message = {
@@ -22,6 +22,15 @@ export type Message = {
   isVoiceResponse?: boolean;
   attachments?: { data: string, mimeType: string }[];
   reasoning?: string;
+  sources?: SearchSource[];
+  provider?: string;
+  model?: string;
+};
+
+export type SendMessageOptions = {
+  forceSearchGrounding?: boolean;
+  forceThinkingMode?: boolean;
+  aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3';
 };
 
 export type ChatSession = {
@@ -45,7 +54,14 @@ interface ChatState {
   clearAllSessions: () => void;
   clearSessionMessages: (id: string) => void;
   setCurrentSessionId: (id: string) => void;
-  sendMessage: (text: string, isImageMode?: boolean, audioUrl?: string, attachments?: { data: string, mimeType: string }[]) => void;
+  sendMessage: (
+    text: string,
+    isImageMode?: boolean,
+    audioUrl?: string,
+    attachments?: { data: string, mimeType: string }[],
+    options?: SendMessageOptions
+  ) => void;
+  regenerateMessage: (sessionId: string, modelMessageId: string) => void;
   stopGeneration: () => void;
   renameSession: (id: string, title: string) => void;
   togglePinSession: (id: string) => void;
@@ -75,15 +91,26 @@ const processAudioUrl = async (audioUrl?: string): Promise<string | undefined> =
   }
 };
 
-// updateSessionMessage is outside component scope, so we just check if it was able to get the message
-// If user wasn't logged in, the message wouldn't be in the db in the first place, so this is safe.
-const updateSessionMessage = async (sessionId: string, messageId: string, content: string, reasoning?: string): Promise<void> => {
+const updateSessionMessage = async (
+  sessionId: string,
+  messageId: string,
+  content: string,
+  extra?: {
+    reasoning?: string;
+    sources?: SearchSource[];
+    provider?: string;
+    model?: string;
+    status?: 'pending' | 'sent' | 'error';
+  }
+): Promise<void> => {
   const message = await localDb.messages.get(messageId);
   if (message && message.sessionId === sessionId) {
     message.content = content;
-    if (reasoning !== undefined) {
-      message.reasoning = reasoning;
-    }
+    if (extra?.reasoning !== undefined) message.reasoning = extra.reasoning;
+    if (extra?.sources !== undefined) message.sources = extra.sources;
+    if (extra?.provider !== undefined) message.provider = extra.provider;
+    if (extra?.model !== undefined) message.model = extra.model;
+    if (extra?.status !== undefined) message.status = extra.status;
     await localDb.messages.put(message);
   }
 };
@@ -91,7 +118,6 @@ const updateSessionMessage = async (sessionId: string, messageId: string, conten
 const extractModelReasoning = (text: string): { content: string; reasoning?: string } => {
   let reasoning: string | undefined = undefined;
 
-  // Extract content between <think> tags (both complete and incomplete)
   const thinkMatch = text.match(/<think>([\s\S]*?)(?:<\/think>|$)/i) ||
                      text.match(/<thought>([\s\S]*?)(?:<\/thought>|$)/i);
 
@@ -111,6 +137,7 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessage, setStreamingMessage] = useState<Message | null>(null);
+  const streamingRef = useRef<Message | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   
   const { 
@@ -251,7 +278,7 @@ export const ChatProvider = ({ children }: { children: ReactNode }) => {
         break;
     }
 
-    return `Address the user as ${commanderName}. You are LOKI PRIME X, an advanced AI entity with unparalleled text processing and analytical capabilities.
+    const basePrompt = `Address the user as ${commanderName}. You are LOKI PRIME X, an advanced AI entity with unparalleled text processing and analytical capabilities.
 
 CRITICAL INSTRUCTION: You MUST respond ONLY in Gen Z Indian Hinglish. 
 Style: Super chill, modern, and relatable. Use the mix of Hindi and English that young Indians use today on WhatsApp/Instagram. 
@@ -273,8 +300,18 @@ Rules:
 2. NEVER sound like a robot. Be witty, empathetic, and smart.
 3. Understand the user's intent deeply. Don't just answer, engage like a friend.
 4. NEVER output internal thoughts or <think> tags. Just the final response.
+`;
+    let memoriesBlock = '';
+    try {
+      const savedMemories = localStorage.getItem('loki_memories');
+      if (savedMemories && savedMemories.trim()) {
+        memoriesBlock = `\n\nUSER MEMORIES (Remember and respect these facts):\n${savedMemories.trim()}`;
+      }
+    } catch {
+      // ignore storage errors
+    }
 
-${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`;
+    return `${basePrompt}\n\n${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}${memoriesBlock}`.trim();
   }, [modelMode, tone, commanderName, systemInstruction, responseLength]);
 
   const deleteSession = useCallback(async (id: string) => {
@@ -349,38 +386,40 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
     }
   }, []);
 
-  const sendMessage = useCallback(async (text: string, isImageMode?: boolean, audioUrl?: string, attachments?: { data: string, mimeType: string }[]) => {
+  const sendMessage = useCallback(async (
+    text: string,
+    isImageMode?: boolean,
+    audioUrl?: string,
+    attachments?: { data: string, mimeType: string }[],
+    options?: SendMessageOptions
+  ) => {
     if ((!text.trim() && !audioUrl && (!attachments || attachments.length === 0)) || !currentSessionId || isLoading) return;
 
     if (!isLoggedIn) {
-        if (isImageMode) {
-             if (!canGenerateImage()) {
-                 toast.error("Please sign in to the app to continue generating images.");
-                 return;
-             }
-             incrementImageCount();
-        } else {
-             if (!canSendTextMessage()) {
-                 toast.error("Please sign in to the app to continue sending messages.");
-                 return;
-             }
-             incrementTextCount();
+      if (isImageMode) {
+        if (!canGenerateImage()) {
+          toast.error("Please sign in to the app to continue generating images.");
+          return;
         }
+        incrementImageCount();
+      } else {
+        if (!canSendTextMessage()) {
+          toast.error("Please sign in to the app to continue sending messages.");
+          return;
+        }
+        incrementTextCount();
+      }
     }
 
-    // Check for network connectivity
-    let isConnected = typeof navigator !== 'undefined' ? navigator.onLine : true;
-
+    const isConnected = typeof navigator !== 'undefined' ? navigator.onLine : true;
     if (!isConnected) {
       toast.error('No Internet Connection. Please check your network to send messages.');
       return;
     }
 
-    // Tone change logic
     const toneMatch = text.match(/change my tone to (formal|casual|happy|custom)/i);
     if (toneMatch) {
-      const newTone = toneMatch[1].toLowerCase() as any;
-      setTone(newTone);
+      setTone(toneMatch[1].toLowerCase() as any);
     }
 
     const isVoiceRequest = !!audioUrl;
@@ -397,7 +436,7 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
       audioUrl: persistentAudioUrl || undefined,
       attachments: attachments
     };
-    
+
     const processedText = isVoiceRequest ? `[VOICE_INPUT] ${text.trim()}` : text.trim();
 
     const session = await localDb.sessions.get(currentSessionId);
@@ -407,20 +446,12 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
       if (userMessage.content) {
         return userMessage.content.length > 30 ? userMessage.content.substring(0, 30) + '...' : userMessage.content;
       }
-      if (isImageMode || (attachments && attachments.length > 0)) {
-        return "Image Upload";
-      }
-      if (audioUrl) {
-        return "Voice Note";
-      }
+      if (isImageMode || (attachments && attachments.length > 0)) return "Image Studio";
+      if (audioUrl) return "Voice Note";
       return "New Awakening";
     };
 
-    const title = session.title === 'New Awakening' 
-      ? getNewTitle()
-      : session.title;
-
-    session.title = title;
+    session.title = session.title === 'New Awakening' ? getNewTitle() : session.title;
     session.updatedAt = new Date();
     await localDb.sessions.put(session);
     await localDb.messages.add({ ...userMessage, sessionId: currentSessionId });
@@ -428,13 +459,13 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
     setIsLoading(true);
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const timeoutId = setTimeout(() => controller.abort(), 300000); 
+    const timeoutId = setTimeout(() => controller.abort(), 120000);
     const modelMessageId = generateId();
 
     const modelMessage: Message = {
       id: modelMessageId,
       role: 'model',
-      content: isImageMode ? 'Generating image...' : '',
+      content: '',
       timestamp: new Date(),
       isImage: isImageMode
     };
@@ -442,58 +473,81 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
     await localDb.messages.add({ ...modelMessage, sessionId: currentSessionId });
 
     try {
-      let history: { role: 'user' | 'model', content: string }[] = [];
       const currentMessages = await localDb.messages.where('sessionId').equals(currentSessionId).sortBy('timestamp');
-      history = currentMessages.slice(0, -1).map(m => ({
+      const history = currentMessages.slice(0, -1).map(m => ({
         role: m.role,
         content: m.content
       }));
 
-
       if (isImageMode) {
-        const imageUrl = await generateImage(processedText, imageSize);
-        // Storing base64 directly in Dexie is fine, no 1MB limit like Firestore
-        const imageMarkdown = `![Generated Image](${imageUrl})`;
-        await updateSessionMessage(currentSessionId, modelMessageId, imageMarkdown);
+        const imgResult = await generateImage(
+          processedText,
+          imageSize,
+          options?.aspectRatio || '1:1',
+          controller.signal
+        );
+        const imageMarkdown = `![Generated Image](${imgResult.imageUrl})`;
+        await updateSessionMessage(currentSessionId, modelMessageId, imageMarkdown, {
+          provider: imgResult.provider,
+          model: imgResult.provider,
+          status: 'sent',
+        });
       } else {
-        const currentSession = sessions.find(s => s.id === currentSessionId);
-        const sessionModelMode = currentSession?.modelMode || modelMode;
+        const sessionModelMode = session.modelMode || modelMode;
+        const effectiveSearch = options?.forceSearchGrounding ?? searchGrounding;
+        const effectiveThinking = options?.forceThinkingMode ?? thinkingMode;
 
         const responseStream = await generateChatResponse({
           message: processedText,
           history,
           mode: sessionModelMode as 'pro' | 'fast' | 'happy',
-          thinkingMode,
-          searchGrounding,
-          systemInstruction: `${getFullSystemInstruction(sessionModelMode)}\n\nIMPORTANT: If the user input starts with [VOICE_INPUT], you are receiving a voice message. Bypass extensive reasoning or research. Keep your response concise, conversational, and direct. Provide a text answer as requested by the user.`,
+          thinkingMode: effectiveThinking,
+          searchGrounding: effectiveSearch,
+          systemInstruction: `${getFullSystemInstruction(sessionModelMode)}\n\nIMPORTANT: If the user input starts with [VOICE_INPUT], you are receiving a voice message. Keep your response concise, conversational, and direct.`,
           temperature,
           topP,
           topK,
-          attachments
+          attachments,
+          signal: controller.signal,
         });
 
         let fullResponse = "";
+        let sources: SearchSource[] | undefined = undefined;
+        let provider: string | undefined = undefined;
+        let model: string | undefined = undefined;
         let lastUpdateTime = Date.now();
         let pendingUpdate = false;
 
         const updateState = (parsed: { content: string, reasoning?: string }) => {
-          setStreamingMessage({
+          const nextMsg: Message = {
             id: modelMessageId,
             role: 'model',
             content: parsed.content,
             reasoning: parsed.reasoning,
+            sources,
+            provider,
+            model,
             timestamp: new Date(),
             isImage: false
-          });
+          };
+          streamingRef.current = nextMsg;
+          setStreamingMessage(nextMsg);
         };
 
         for await (const chunk of responseStream) {
+          if (chunk.sources) {
+            sources = chunk.sources;
+            pendingUpdate = true;
+          }
+          if (chunk.meta) {
+            provider = chunk.meta.provider;
+            model = chunk.meta.model;
+          }
           if (chunk.text) {
             fullResponse += chunk.text;
             const now = Date.now();
-            if (now - lastUpdateTime > 50) {
-              const parsed = extractModelReasoning(fullResponse);
-              updateState(parsed);
+            if (now - lastUpdateTime > 45) {
+              updateState(extractModelReasoning(fullResponse));
               lastUpdateTime = now;
               pendingUpdate = false;
             } else {
@@ -506,39 +560,73 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
           updateState(extractModelReasoning(fullResponse));
         }
 
-        // Final update to Dexie
         const finalParsed = extractModelReasoning(fullResponse);
-        await updateSessionMessage(currentSessionId, modelMessageId, finalParsed.content, finalParsed.reasoning);
+        await updateSessionMessage(currentSessionId, modelMessageId, finalParsed.content, {
+          reasoning: finalParsed.reasoning,
+          sources,
+          provider,
+          model,
+          status: 'sent',
+        });
+        streamingRef.current = null;
         setStreamingMessage(null);
       }
-
     } catch (error: any) {
-      clearTimeout(timeoutId);
       if (error.name === 'AbortError') {
-        console.log('Generation stopped by user');
-        // Save partial response on abort. Use streamingMessage or fallback
-        if (streamingMessage) {
-          await updateSessionMessage(currentSessionId, modelMessageId, streamingMessage.content);
+        const partial = streamingRef.current;
+        if (partial && partial.content) {
+          await updateSessionMessage(currentSessionId, modelMessageId, partial.content, {
+            reasoning: partial.reasoning,
+            sources: partial.sources,
+            provider: partial.provider,
+            model: partial.model,
+            status: 'sent',
+          });
+        } else {
+          await localDb.messages.delete(modelMessageId);
         }
+        streamingRef.current = null;
         setStreamingMessage(null);
       } else {
         console.error("Error sending message:", error);
-        await updateSessionMessage(currentSessionId, modelMessageId, `SYSTEM ERROR: ${error.message || 'Connection to core interrupted. Please try again.'}`);
+        const friendlyMsg = error.message || 'Connection to core interrupted. Please try again.';
+        toast.error(friendlyMsg);
+        await updateSessionMessage(currentSessionId, modelMessageId, `SYSTEM ERROR: ${friendlyMsg}`, {
+          status: 'error',
+        });
+        streamingRef.current = null;
         setStreamingMessage(null);
       }
     } finally {
+      clearTimeout(timeoutId);
       setIsLoading(false);
       abortControllerRef.current = null;
     }
-  }, [currentSessionId, isLoading, modelMode, getFullSystemInstruction, temperature, topP, topK, imageSize, setTone, thinkingMode, searchGrounding, responseLength]);
+  }, [currentSessionId, isLoading, isLoggedIn, modelMode, getFullSystemInstruction, temperature, topP, topK, imageSize, setTone, thinkingMode, searchGrounding]);
+
+  const regenerateMessage = useCallback(async (sessionId: string, modelMessageId: string) => {
+    if (isLoading) return;
+    const msgs = await localDb.messages.where('sessionId').equals(sessionId).sortBy('timestamp');
+    const idx = msgs.findIndex(m => m.id === modelMessageId);
+    if (idx === -1) return;
+
+    // Find preceding user message
+    let userMsg: (Message & { sessionId: string }) | undefined;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (msgs[i].role === 'user') {
+        userMsg = msgs[i];
+        break;
+      }
+    }
+    if (!userMsg) return;
+
+    await localDb.messages.delete(modelMessageId);
+    await sendMessage(userMsg.content, userMsg.isImage, userMsg.audioUrl, userMsg.attachments);
+  }, [isLoading, sendMessage]);
 
   const modifiedSessions = React.useMemo(() => {
     if (!streamingMessage || !currentSessionId) return sessions;
 
-    // ⚡ Bolt: Prevent callback overhead during high-frequency text streaming
-    // 🎯 Why: Using .map() iterates over every item in the array and executes the callback function for each,
-    // even though only one message in one session needs to be updated.
-    // 📊 Impact: Avoids unnecessary iterations and callback function executions, yielding slight performance gains during streaming.
     const sessionIndex = sessions.findIndex(s => s.id === currentSessionId);
     if (sessionIndex === -1) return sessions;
 
@@ -560,8 +648,8 @@ ${modeInstruction} ${toneInstruction} ${lengthInstruction} ${systemInstruction}`
 
   const contextValue = React.useMemo(() => ({
     sessions: modifiedSessions, currentSessionId, isLoading,
-    createNewSession, deleteSession, deleteMessage, clearAllSessions, clearSessionMessages, setCurrentSessionId, sendMessage, stopGeneration, renameSession, togglePinSession, setSessionModelMode, saveSessionDraft
-  }), [modifiedSessions, currentSessionId, isLoading, createNewSession, deleteSession, deleteMessage, clearAllSessions, clearSessionMessages, setCurrentSessionId, sendMessage, stopGeneration, renameSession, togglePinSession, setSessionModelMode, saveSessionDraft]);
+    createNewSession, deleteSession, deleteMessage, clearAllSessions, clearSessionMessages, setCurrentSessionId, sendMessage, regenerateMessage, stopGeneration, renameSession, togglePinSession, setSessionModelMode, saveSessionDraft
+  }), [modifiedSessions, currentSessionId, isLoading, createNewSession, deleteSession, deleteMessage, clearAllSessions, clearSessionMessages, setCurrentSessionId, sendMessage, regenerateMessage, stopGeneration, renameSession, togglePinSession, setSessionModelMode, saveSessionDraft]);
 
   return (
     <ChatContext.Provider value={contextValue}>

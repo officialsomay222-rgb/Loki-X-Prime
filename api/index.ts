@@ -4,447 +4,607 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
-import { HfInference } from "@huggingface/inference";
-
-
-function extractImageQuery(message: string): string | null {
-  if (!message) return null;
-  const cleanMessage = message.replace(/^(show\s+me|give\s+me|send|find|search\s+for|i\s+need|mujhe|bhai|bro)\s+(an?\s+)?/i, "").trim();
-
-  const prefixRegex = /^(?:image|picture|photo|pic|img)s?\s*(?:of|about|for)?\s+(.+)$/i;
-  const suffixRegex = /^(.+?)\s+(?:ki|ka|ke)?\s*(?:image|picture|photo|pic|img)s?(?:\s+(?:dikhao|do|bhejo|please|chahiye|de|dikhana))?$/i;
-
-  let match = cleanMessage.match(prefixRegex);
-  if (match && match[1]) return match[1].trim();
-
-  match = cleanMessage.match(suffixRegex);
-  if (match && match[1]) return match[1].trim();
-
-  const origRegex = /(?:image|picture|photo|pic|img)s?\s*(?:of|about|for)?\s+(.+)/i;
-  match = message.match(origRegex);
-  if (match && match[1]) return match[1].trim();
-
-  const fallbackSuffixRegex = /(.+?)\s+(?:ki|ka|ke)?\s*(?:image|picture|photo|pic|img)s?/i;
-  match = message.match(fallbackSuffixRegex);
-  if (match && match[1]) return match[1].trim();
-
-  return null;
-}
+import { performWebSearch, formatSearchContextForPrompt } from "./lib/webSearch.js";
+import { generateFreeImage, type AspectRatio } from "./lib/imageGen.js";
 
 const app = express();
 
-const getTodayDateString = () => {
-  const today = new Date();
-  return today.toISOString().split('T')[0];
+const getCleanKey = (...candidates: (string | undefined)[]): string | undefined => {
+  for (const k of candidates) {
+    if (!k) continue;
+    const trimmed = k.trim();
+    if (!trimmed) continue;
+    if (
+      trimmed.includes("MY_GEMINI") ||
+      trimmed.includes("MY_GOOGLE") ||
+      trimmed.includes("MY_GROQ") ||
+      trimmed.includes("MY_HF") ||
+      trimmed.includes("YOUR_")
+    ) {
+      continue;
+    }
+    return trimmed;
+  }
+  return undefined;
 };
 
-const defaultOrigins = [
-  'https://loki-x-prime.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173'
-];
+const getTodayDateString = () => new Date().toISOString().split("T")[0];
 
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow non-browser requests (e.g. mobile apps, server-to-server)
-    if (!origin) {
-      return callback(null, true);
-    }
+const isAllowedOrigin = (origin: string): boolean => {
+  if (process.env.CORS_ORIGIN) {
+    const allowed = process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
+    if (allowed.includes("*") || allowed.includes(origin)) return true;
+  }
+  if (
+    origin === "https://loki-x-prime.vercel.app" ||
+    origin === "http://localhost:3000" ||
+    origin === "http://localhost:5173" ||
+    origin === "http://127.0.0.1:3000" ||
+    origin === "http://127.0.0.1:5173"
+  ) {
+    return true;
+  }
+  try {
+    const host = new URL(origin).hostname;
+    if (host.endsWith(".vercel.app") && host.includes("loki")) return true;
+  } catch {
+    return false;
+  }
+  return false;
+};
 
-    const allowedOrigins = process.env.CORS_ORIGIN
-      ? process.env.CORS_ORIGIN.split(',').map(o => o.trim()).filter(Boolean)
-      : defaultOrigins;
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      callback(null, isAllowedOrigin(origin));
+    },
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.set("trust proxy", 1);
 
-    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-      callback(null, true);
-    } else {
-      callback(null, false);
-    }
-  },
-  methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
 
-// Ensure rate limiting correctly tracks IPs behind reverse proxies (like Vercel/Cloudflare)
-app.set('trust proxy', 1);
-
-// Security middlewares
-app.use(helmet());
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Limit each IP to 100 requests per `window` (here, per 15 minutes)
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-  message: { error: "Too many requests from this IP, please try again after 15 minutes" }
+  windowMs: 15 * 60 * 1000,
+  max: 150,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests from this IP. Please try again in a few minutes." },
 });
-// Apply the rate limiting middleware to API calls only
 app.use("/api/", limiter);
 
-// API routes FIRST
-app.get("/api/health", (req, res) => {
-  res.json({ status: "ok" });
+const formatSafeError = (error: any): { status: number; message: string } => {
+  const status = Number(error?.status || error?.statusCode || 500);
+  const raw = String(error?.message || "").toLowerCase();
+
+  if (status === 429 || raw.includes("429") || raw.includes("resource_exhausted") || raw.includes("rate limit") || raw.includes("quota")) {
+    return { status: 429, message: "Free API rate limit reached. Please wait a moment and try again." };
+  }
+  if (status === 401 || status === 403 || raw.includes("api key") || raw.includes("unauthorized") || raw.includes("permission")) {
+    return { status: 401, message: "API authentication failed. Please verify your API key in server environment variables." };
+  }
+  if (raw.includes("not found") || raw.includes("decommission") || raw.includes("deprecated")) {
+    return { status: 502, message: "Selected AI model is temporarily unavailable or retired. Please retry." };
+  }
+  if (raw.includes("abort") || raw.includes("timeout")) {
+    return { status: 504, message: "AI provider took too long to respond. Please try again." };
+  }
+  if (error?.code === "IMAGE_GEN_UNAVAILABLE") {
+    return { status: 503, message: error.message };
+  }
+  return {
+    status: status >= 400 && status < 600 ? status : 500,
+    message: "Unable to complete request right now. Please try again.",
+  };
+};
+
+// Health & Engine Status (booleans only — never leaks secret values)
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", version: "2.0.0" });
 });
 
-app.get("/api/quota", (req, res) => {
+app.get("/api/status", (_req, res) => {
+  const gemini = Boolean(getCleanKey(process.env.GOOGLE_AI_KEY, process.env.GEMINI_API_KEY));
+  const groq = Boolean(getCleanKey(process.env.GROQ_API_KEY));
+  const hf = Boolean(getCleanKey(process.env.HF_TOKEN));
+  const cloudflareImage = Boolean(getCleanKey(process.env.CLOUDFLARE_ACCOUNT_ID) && getCleanKey(process.env.CLOUDFLARE_API_TOKEN));
+  const pollinationsV2 = Boolean(getCleanKey(process.env.POLLINATIONS_API_KEY));
+  const tavily = Boolean(getCleanKey(process.env.TAVILY_API_KEY));
+  const serper = Boolean(getCleanKey(process.env.SERPER_API_KEY));
+
+  res.json({
+    ok: true,
+    version: "2.0.0",
+    engines: {
+      gemini,
+      groq,
+      huggingface: hf,
+      imagePrimary: cloudflareImage
+        ? "cloudflare-flux"
+        : pollinationsV2
+          ? "pollinations-v2"
+          : hf
+            ? "huggingface-flux"
+            : "pollinations-fallback",
+      searchPrimary: tavily ? "tavily" : serper ? "serper" : "duckduckgo-free",
+      cloudflareImage,
+      pollinationsV2,
+      tavily,
+      serper,
+    },
+  });
+});
+
+app.get("/api/quota", (_req, res) => {
+  res.json({ date: getTodayDateString(), fast_count: 0, generate_count: 0, ultra_count: 0 });
+});
+
+// Dedicated Free Image Generation Endpoint
+app.post("/api/image", async (req, res) => {
   try {
-    res.json({ date: getTodayDateString(), fast_count: 0, generate_count: 0, ultra_count: 0 });
+    const { prompt, aspectRatio } = req.body || {};
+    if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
+      return res.status(400).json({ error: "Please describe the image you want to create." });
+    }
+    const result = await generateFreeImage(prompt.trim(), (aspectRatio || "1:1") as AspectRatio);
+    return res.json(result);
   } catch (error: any) {
-    console.error("Quota API Error:", error);
-    res.status(500).json({ error: "Internal server error while fetching quota." });
+    console.error("Image API Error:", error?.message || error);
+    const safe = formatSafeError(error);
+    return res.status(safe.status).json({ error: safe.message });
   }
 });
 
+// Voice Transcription (Groq Whisper Large v3 — Hinglish optimized)
 app.post("/api/transcribe", async (req, res) => {
   try {
-    const { audioBase64, mimeType } = req.body;
-    if (!audioBase64 || typeof audioBase64 !== 'string') {
+    const { audioBase64, mimeType } = req.body || {};
+    if (!audioBase64 || typeof audioBase64 !== "string") {
       return res.status(400).json({ error: "audioBase64 is required and must be a string" });
     }
 
-    let groqKey = process.env.GROQ_API_KEY;
-    if (groqKey && (groqKey.includes("MY_GROQ") || groqKey.includes("YOUR_"))) groqKey = undefined;
-
+    const groqKey = getCleanKey(process.env.GROQ_API_KEY);
     if (!groqKey) {
-      return res.status(400).json({ 
-        error: "Groq API Key is missing. Please add 'GROQ_API_KEY' to your AI Studio Secrets (Settings -> Secrets) to enable voice transcription." 
+      return res.status(400).json({
+        error: "GROQ_API_KEY is missing in Vercel environment variables. Add it to enable voice transcription.",
       });
     }
 
     const groq = new Groq({ apiKey: groqKey });
-    
-    // Convert base64 to buffer
-    const buffer = Buffer.from(audioBase64, 'base64');
-    
-    // Write to a temporary file
-    const fs = await import('fs');
-    const path = await import('path');
-    const os = await import('os');
-    const { randomUUID } = await import('crypto');
-    const tempFilePath = path.join(os.tmpdir(), `audio_${randomUUID()}.webm`);
-    
-    fs.writeFileSync(tempFilePath, buffer);
+    const buffer = Buffer.from(audioBase64, "base64");
+    const ext = mimeType?.includes("mp4") ? "mp4" : mimeType?.includes("ogg") ? "ogg" : mimeType?.includes("wav") ? "wav" : "webm";
 
+    const fs = await import("fs");
+    const path = await import("path");
+    const os = await import("os");
+    const { randomUUID } = await import("crypto");
+    const tempFilePath = path.join(os.tmpdir(), `audio_${randomUUID()}.${ext}`);
+
+    fs.writeFileSync(tempFilePath, buffer);
     try {
       const transcription = await groq.audio.transcriptions.create({
         file: fs.createReadStream(tempFilePath),
-        model: 'whisper-large-v3',
-        response_format: 'json',
-        prompt: 'The following is a conversation in English and Hinglish (Hindi written in the Latin alphabet). Please transcribe exactly as spoken, keeping Hinglish words in Latin script. Examples: "Haan bhai, kya haal hai?", "Theek hai."',
+        model: "whisper-large-v3",
+        response_format: "json",
+        prompt:
+          'English and Hinglish (Hindi written in Latin script). Transcribe naturally, keeping Hinglish words in Latin script. Examples: "Haan bhai, kya scene hai?", "Aaj ka weather batao."',
       });
-
       res.json({ text: transcription.text });
     } finally {
-      // Clean up temp file
-      if (fs.existsSync(tempFilePath)) {
-        fs.unlinkSync(tempFilePath);
-      }
+      if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
     }
   } catch (error: any) {
-    console.error("Transcription Error:", error);
-    res.status(500).json({ error: "Internal server error during transcription." });
+    console.error("Transcription Error:", error?.message || error);
+    const safe = formatSafeError(error);
+    res.status(safe.status).json({ error: safe.message });
   }
 });
 
+// Text-to-Speech (Gemini 3.8 Flash TTS with fallback to 2.5 preview)
 app.post("/api/tts", async (req, res) => {
   try {
-    const { text } = req.body;
-    if (!text || typeof text !== 'string') {
+    const { text } = req.body || {};
+    if (!text || typeof text !== "string") {
       return res.status(400).json({ error: "text is required and must be a string" });
     }
 
-    let geminiKey = process.env.GEMINI_API_KEY;
-    let googleKey = process.env.GOOGLE_AI_KEY;
-    const apiKey = googleKey || geminiKey;
-
+    const apiKey = getCleanKey(process.env.GOOGLE_AI_KEY, process.env.GEMINI_API_KEY);
     if (!apiKey) {
-      return res.status(400).json({ error: "Google AI Key is missing." });
+      return res.status(400).json({ error: "GEMINI_API_KEY is missing." });
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-preview-tts",
-      contents: [{ parts: [{ text }] }],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
-          },
-        },
-      },
-    });
+    const ttsModels = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"];
+    let lastErr: any = null;
 
-    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (base64Audio) {
-      res.json({ audioBase64: base64Audio });
-    } else {
-      throw new Error("Failed to generate audio");
+    for (const model of ttsModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [{ parts: [{ text: text.slice(0, 1500) }] }],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: "Kore" },
+              },
+            },
+          },
+        });
+        const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+        if (inlineData?.data) {
+          return res.json({
+            audioBase64: inlineData.data,
+            mimeType: inlineData.mimeType || "audio/wav",
+            model,
+          });
+        }
+      } catch (err: any) {
+        lastErr = err;
+      }
     }
+
+    throw lastErr || new Error("TTS failed");
   } catch (error: any) {
-    console.error("TTS Error:", error);
-    res.status(500).json({ error: "Internal server error during TTS." });
+    console.error("TTS Error:", error?.message || error);
+    const safe = formatSafeError(error);
+    res.status(safe.status).json({ error: safe.message });
   }
 });
 
-app.post("/api/chat", async (req, res) => {
-  const { message, history, mode, systemInstruction, temperature, topP, topK, thinkingMode, searchGrounding, attachments } = req.body;
+// Helper: stream via Gemini with automatic model fallback
+async function streamGemini(params: {
+  apiKey: string;
+  mode: string;
+  message: string;
+  history: any[];
+  systemInstruction: string;
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  attachments?: any[];
+  thinkingMode?: boolean;
+  onText: (text: string) => void;
+  onMeta: (provider: string, model: string) => void;
+}): Promise<boolean> {
+  const ai = new GoogleGenAI({ apiKey: params.apiKey });
+  const modelCandidates = ["gemini-helium", "gemini-3.8-flash", "gemini-2.5-flash"];
 
-  if (!message && (!attachments || attachments.length === 0) && mode !== 'image') {
+  const contents: any[] = [];
+  if (Array.isArray(params.history)) {
+    // Keep last 20 turns to protect free-tier TPM budget
+    params.history.slice(-20).forEach((msg: any) => {
+      const txt = msg?.parts?.[0]?.text;
+      if (txt && String(txt).trim() !== "") {
+        contents.push({
+          role: msg.role === "model" || msg.role === "assistant" ? "model" : "user",
+          parts: [{ text: String(txt) }],
+        });
+      }
+    });
+  }
+
+  const userParts: any[] = [];
+  if (Array.isArray(params.attachments) && params.attachments.length > 0) {
+    params.attachments.forEach((att: any) => {
+      if (att?.data && att?.mimeType) {
+        userParts.push({ inlineData: { data: att.data, mimeType: att.mimeType } });
+      }
+    });
+  }
+  const finalMsg =
+    params.message && params.message.trim().length > 0
+      ? params.message
+      : userParts.length > 0
+        ? "Please analyze this image in detail."
+        : "Hello!";
+  userParts.push({ text: finalMsg });
+  contents.push({ role: "user", parts: userParts });
+
+  let lastError: any = null;
+  for (const modelName of modelCandidates) {
+    try {
+      const config: any = {
+        systemInstruction: params.systemInstruction || undefined,
+        temperature: typeof params.temperature === "number" ? params.temperature : 0.7,
+        topP: typeof params.topP === "number" ? params.topP : 0.95,
+        topK: typeof params.topK === "number" ? params.topK : 64,
+      };
+
+      const stream = await ai.models.generateContentStream({
+        model: modelName,
+        contents,
+        config,
+      });
+
+      let emitted = false;
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          if (!emitted) {
+            emitted = true;
+            params.onMeta("gemini", modelName);
+          }
+          params.onText(chunk.text);
+        }
+      }
+      if (emitted) return true;
+    } catch (err: any) {
+      lastError = err;
+      console.warn(`Gemini model ${modelName} failed:`, err?.message || err);
+    }
+  }
+
+  if (lastError) throw lastError;
+  return false;
+}
+
+// Helper: stream via Groq with active Dec 2026 free-tier models
+async function streamGroq(params: {
+  apiKey: string;
+  mode: string;
+  message: string;
+  history: any[];
+  systemInstruction: string;
+  temperature?: number;
+  topP?: number;
+  onText: (text: string) => void;
+  onMeta: (provider: string, model: string) => void;
+}): Promise<boolean> {
+  const groq = new Groq({ apiKey: params.apiKey });
+
+  // Active Groq free-tier models as of Dec 2026 (removed retired compound-mini & llama-3.1-8b-instant)
+  const modelCandidates =
+    params.mode === "pro"
+      ? ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+      : params.mode === "happy"
+        ? ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+        : ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+
+  const messages: any[] = [];
+  if (params.systemInstruction && params.systemInstruction.trim()) {
+    messages.push({ role: "system", content: params.systemInstruction });
+  }
+  if (Array.isArray(params.history)) {
+    params.history.slice(-16).forEach((msg: any) => {
+      const txt = msg?.parts?.[0]?.text;
+      if (txt && String(txt).trim() !== "") {
+        messages.push({
+          role: msg.role === "model" || msg.role === "assistant" ? "assistant" : "user",
+          content: String(txt),
+        });
+      }
+    });
+  }
+  messages.push({ role: "user", content: params.message && params.message.trim() ? params.message : "Hello!" });
+
+  let lastError: any = null;
+  for (const modelName of modelCandidates) {
+    try {
+      const stream = await groq.chat.completions.create({
+        messages,
+        model: modelName,
+        temperature: typeof params.temperature === "number" ? params.temperature : 0.7,
+        top_p: typeof params.topP === "number" ? params.topP : 0.95,
+        max_tokens: 3000,
+        stream: true,
+      });
+
+      let emitted = false;
+      for await (const chunk of stream) {
+        const content = chunk.choices?.[0]?.delta?.content || "";
+        if (content) {
+          if (!emitted) {
+            emitted = true;
+            params.onMeta("groq", modelName);
+          }
+          params.onText(content);
+        }
+      }
+      if (emitted) return true;
+    } catch (err: any) {
+      lastError = err;
+      console.warn(`Groq model ${modelName} failed:`, err?.message || err);
+    }
+  }
+
+  if (lastError) throw lastError;
+  return false;
+}
+
+// Unified Streaming Chat Route with Automatic Search + Provider Failover
+app.post("/api/chat", async (req, res) => {
+  const {
+    message = "",
+    history = [],
+    mode = "pro",
+    systemInstruction = "",
+    temperature,
+    topP,
+    topK,
+    thinkingMode,
+    searchGrounding,
+    attachments = [],
+    aspectRatio = "1:1",
+  } = req.body || {};
+
+  if (!message && (!attachments || attachments.length === 0) && mode !== "image") {
     return res.status(400).json({ error: "Message or attachments are required" });
   }
 
   const setupSSE = () => {
     if (!res.headersSent) {
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
     }
   };
 
   try {
-    if (mode === "fast" || mode === "pro" || mode === "happy") {
-      let geminiKey = process.env.GEMINI_API_KEY;
-      let googleKey = process.env.GOOGLE_AI_KEY;
-      let groqKey = process.env.GROQ_API_KEY;
-      let hfKey = process.env.HF_TOKEN;
-      
-      // Filter out placeholder keys
-      if (geminiKey && (geminiKey.includes("MY_GEMINI") || geminiKey.includes("YOUR_"))) geminiKey = undefined;
-      if (googleKey && (googleKey.includes("MY_GOOGLE") || googleKey.includes("YOUR_"))) googleKey = undefined;
-      if (groqKey && (groqKey.includes("MY_GROQ") || groqKey.includes("YOUR_"))) groqKey = undefined;
-      if (hfKey && (hfKey.includes("MY_HF") || hfKey.includes("YOUR_"))) hfKey = undefined;
-
-      const apiKey = googleKey || geminiKey;
-
-      const hasAttachments = attachments && attachments.length > 0;
-
-      let imageMarkdown = "";
-
-      if (searchGrounding) {
-         // Check if user is asking for an image
-         const imageQuery = extractImageQuery(message);
-
-         if (imageQuery) {
-            // Since we are relying on Google Search Grounding for images, we instruct the model
-            // instead of doing a separate image search API call.
-         }
-      }
-
-      // Use Gemini if attachments or thinkingMode or searchGrounding is requested
-      if (hasAttachments || thinkingMode || searchGrounding) {
-        if (!apiKey) {
-          return res.status(400).json({ error: "Google AI Key is missing. Please add 'GOOGLE_AI_KEY' or 'GC' to your AI Studio Secrets to enable Vision/Fast Model." });
-        }
-        
-        const ai = new GoogleGenAI({ apiKey });
-        let modelName = "gemini-3.1-flash-lite-preview";
-        
-        const config: any = {
-          systemInstruction: systemInstruction,
-          temperature: temperature || 0.7,
-          topP: topP || 0.95,
-          topK: topK || 64,
-        };
-
-        if (searchGrounding) {
-          modelName = "gemini-2.5-flash"; // Required for Google Search Grounding to work reliably
-          config.tools = [{ googleSearch: {} }];
-        }
-
-        if (thinkingMode) {
-          config.thinkingConfig = { thinkingLevel: "HIGH" };
-        }
-
-        // Format history for Gemini
-        const contents: any[] = [];
-        if (history && Array.isArray(history)) {
-          history.forEach((msg: any) => {
-            if (msg.parts && msg.parts[0] && msg.parts[0].text) {
-              contents.push({
-                role: msg.role === 'model' || msg.role === 'assistant' ? 'model' : 'user',
-                parts: [{ text: msg.parts[0].text }]
-              });
-            }
-          });
-        }
-        
-        const userParts: any[] = [];
-        if (hasAttachments) {
-          attachments.forEach((att: any) => {
-            userParts.push({
-              inlineData: {
-                data: att.data,
-                mimeType: att.mimeType
-              }
-            });
-          });
-        }
-
-        let finalMessage = message || " ";
-        if (!message || message.trim().length === 0) {
-           if (hasAttachments) finalMessage = "Please analyze this image.";
-        }
-
-        if (searchGrounding) {
-           const imageQuery = extractImageQuery(finalMessage);
-           if (imageQuery) {
-             finalMessage = `${finalMessage}\n\nIMPORTANT: The user is asking for images. Please perform a Google Search to find relevant image URLs for "${imageQuery}". Include the images in your response using Markdown format like so: ![description](url). Return ONLY the markdown image links and a brief confirmation message.`;
-           }
-        }
-        
-        userParts.push({ text: finalMessage });
-        contents.push({ role: 'user', parts: userParts });
-
-        const responseStream = await ai.models.generateContentStream({
-          model: modelName,
-          contents: contents,
-          config: config
-        });
-
-        setupSSE();
-
-        if (imageMarkdown) {
-          res.write(`data: ${JSON.stringify({ text: imageMarkdown })}\n\n`);
-        }
-
-        let sourcesAdded = false;
-
-        for await (const chunk of responseStream) {
-          if (chunk.text) {
-            res.write(`data: ${JSON.stringify({ text: chunk.text })}\n\n`);
-          }
-
-          if (!sourcesAdded && searchGrounding) {
-            // Wait, we need to inspect the final response for metadata, but we're in a stream.
-            // The `@google/genai` library provides metadata on the chunk or we can collect it.
-            // Actually, we can check candidates from the chunks.
-            const groundingChunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
-            if (groundingChunks && groundingChunks.length > 0) {
-                sourcesAdded = true;
-                let sourcesMarkdown = "\n\n**Sources:**\n";
-                const addedUris = new Set<string>();
-
-                groundingChunks.forEach((c: any) => {
-                    const uri = c.web?.uri;
-                    const title = c.web?.title;
-                    if (uri && !addedUris.has(uri)) {
-                        addedUris.add(uri);
-                        sourcesMarkdown += `- [${title || uri}](${uri})\n`;
-                    }
-                });
-
-                res.write(`data: ${JSON.stringify({ text: sourcesMarkdown })}\n\n`);
-            }
-          }
-        }
-
-        res.write(`data: [DONE]\n\n`);
-        res.end();
-
-      } else {
-        // Fast, Pro and Happy modes (without Gemini-specific features) use Groq or HuggingFace
-        if (!groqKey && !hfKey) {
-          return res.status(400).json({ error: "Groq or HuggingFace API Key is missing. Please add 'GROQ_API_KEY' or 'HF_TOKEN' to your AI Studio Secrets to enable Fast/Pro/Happy models." });
-        }
-
-        const messages: any[] = [];
-        if (systemInstruction && systemInstruction.trim() !== "") {
-          messages.push({ role: "system", content: systemInstruction });
-        }
-
-        const historyMessages = (history || [])
-          .filter((msg: any) => msg?.parts?.[0]?.text && msg.parts[0].text.trim() !== "")
-          .map((msg: any) => ({
-            role: msg.role === "model" || msg.role === "assistant" ? "assistant" : "user",
-            content: msg.parts[0].text
-          }));
-
-        messages.push(...historyMessages);
-
-        let finalMessage = message && message.trim() !== "" ? message : " ";
-
-        messages.push({ role: "user", content: finalMessage });
-
-        if (groqKey) {
-          const groq = new Groq({ apiKey: groqKey });
-          const modelName = mode === "pro" ? "openai/gpt-oss-120b" : mode === "fast" ? "groq/compound-mini" : "llama-3.1-8b-instant";
-
-          const stream = await groq.chat.completions.create({
-            messages: messages as any,
-            model: modelName,
-            temperature: temperature || 0.7,
-            top_p: topP || 0.95,
-            max_tokens: 4000,
-            stream: true,
-          });
-
-          setupSSE();
-
-          if (imageMarkdown) {
-            res.write(`data: ${JSON.stringify({ text: imageMarkdown })}\n\n`);
-          }
-
-          for await (const chunk of stream) {
-            const content = chunk.choices[0]?.delta?.content || "";
-            if (content) {
-              res.write(`data: ${JSON.stringify({ text: content })}\n\n`);
-            }
-          }
-        } else if (hfKey) {
-          const hf = new HfInference(hfKey);
-          const modelName = mode === "pro" ? "mistralai/Mistral-7B-Instruct-v0.2" : mode === "fast" ? "HuggingFaceH4/zephyr-7b-beta" : "microsoft/Phi-3-mini-4k-instruct";
-
-          const stream = hf.chatCompletionStream({
-            model: modelName,
-            messages: messages,
-            temperature: temperature || 0.7,
-            top_p: topP || 0.95,
-            max_tokens: 4000,
-          });
-
-          setupSSE();
-
-          for await (const chunk of stream) {
-            const content = chunk.choices[0]?.delta?.content || "";
-            if (content) {
-              res.write(`data: ${JSON.stringify({ text: content })}\n\n`);
-            }
-          }
-        }
-        res.write(`data: [DONE]\n\n`);
-        res.end();
-      }
-
-    } else if (mode === "image") {
+    if (mode === "image") {
       setupSSE();
-      const prompt = message && message.trim().length > 0 ? message.trim() : "A beautiful sunset";
-      const seed = Math.floor(Math.random() * 1000000);
-      const encodedPrompt = encodeURIComponent(prompt).replace(/\(/g, '%28').replace(/\)/g, '%29');
-      const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?seed=${seed}&width=1024&height=1024&nologo=true`;
-      const responseText = `![Generated Image](${imageUrl})\n\n*Image generated successfully!*`;
-      res.write(`data: ${JSON.stringify({ text: responseText })}\n\n`);
+      const result = await generateFreeImage(message, aspectRatio as AspectRatio);
+      res.write(`data: ${JSON.stringify({ meta: { provider: result.provider, model: result.provider } })}\n\n`);
+      res.write(`data: ${JSON.stringify({ text: `![Generated Image](${result.imageUrl})` })}\n\n`);
       res.write(`data: [DONE]\n\n`);
-      res.end();
+      return res.end();
+    }
 
-    } else {
+    if (mode !== "fast" && mode !== "pro" && mode !== "happy") {
       return res.status(400).json({ error: "Invalid mode selected" });
     }
 
+    const geminiKey = getCleanKey(process.env.GOOGLE_AI_KEY, process.env.GEMINI_API_KEY);
+    const groqKey = getCleanKey(process.env.GROQ_API_KEY);
+
+    if (!geminiKey && !groqKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add GEMINI_API_KEY or GROQ_API_KEY in Vercel Environment Variables.",
+      });
+    }
+
+    const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+    let enrichedSystem = systemInstruction || "";
+    let searchSources: any[] = [];
+
+    // Free-tier live web search (works even with ZERO search API keys via DuckDuckGo + Wikipedia)
+    if (searchGrounding && String(message).trim().length > 0) {
+      const searchResult = await performWebSearch(String(message));
+      if (searchResult.sources.length > 0 || searchResult.answer) {
+        searchSources = searchResult.sources;
+        const contextBlock = formatSearchContextForPrompt(searchResult);
+        enrichedSystem = enrichedSystem
+          ? `${enrichedSystem}\n\n${contextBlock}`
+          : contextBlock;
+      }
+    }
+
+    if (thinkingMode) {
+      enrichedSystem = `${enrichedSystem}\n\nREASONING MODE: Think step-by-step inside <think>...</think> tags briefly, then give a crisp, accurate final answer.`.trim();
+    }
+
+    setupSSE();
+
+    if (searchSources.length > 0) {
+      res.write(`data: ${JSON.stringify({ sources: searchSources })}\n\n`);
+    }
+
+    const onText = (text: string) => {
+      res.write(`data: ${JSON.stringify({ text })}\n\n`);
+    };
+    const onMeta = (provider: string, model: string) => {
+      res.write(`data: ${JSON.stringify({ meta: { provider, model } })}\n\n`);
+    };
+
+    // Route priority:
+    // - Vision/attachments, Pro, or Search -> Gemini first, failover to Groq
+    // - Fast / Happy without attachments -> Groq first for ultra-low latency, failover to Gemini
+    const preferGemini = hasAttachments || mode === "pro" || searchGrounding || !groqKey;
+
+    let succeeded = false;
+    let lastError: any = null;
+
+    if (preferGemini && geminiKey) {
+      try {
+        succeeded = await streamGemini({
+          apiKey: geminiKey,
+          mode,
+          message,
+          history,
+          systemInstruction: enrichedSystem,
+          temperature,
+          topP,
+          topK,
+          attachments,
+          thinkingMode,
+          onText,
+          onMeta,
+        });
+      } catch (err) {
+        lastError = err;
+        console.warn("Primary Gemini failed, trying Groq failover:", (err as any)?.message);
+      }
+
+      if (!succeeded && !hasAttachments && groqKey) {
+        try {
+          succeeded = await streamGroq({
+            apiKey: groqKey,
+            mode,
+            message,
+            history,
+            systemInstruction: enrichedSystem,
+            temperature,
+            topP,
+            onText,
+            onMeta,
+          });
+        } catch (err) {
+          lastError = err;
+        }
+      }
+    } else if (groqKey) {
+      try {
+        succeeded = await streamGroq({
+          apiKey: groqKey,
+          mode,
+          message,
+          history,
+          systemInstruction: enrichedSystem,
+          temperature,
+          topP,
+          onText,
+          onMeta,
+        });
+      } catch (err) {
+        lastError = err;
+        console.warn("Primary Groq failed, trying Gemini failover:", (err as any)?.message);
+      }
+
+      if (!succeeded && geminiKey) {
+        try {
+          succeeded = await streamGemini({
+            apiKey: geminiKey,
+            mode,
+            message,
+            history,
+            systemInstruction: enrichedSystem,
+            temperature,
+            topP,
+            topK,
+            attachments,
+            thinkingMode,
+            onText,
+            onMeta,
+          });
+        } catch (err) {
+          lastError = err;
+        }
+      }
+    }
+
+    if (!succeeded) {
+      throw lastError || new Error("No AI provider returned a response.");
+    }
+
+    res.write(`data: [DONE]\n\n`);
+    res.end();
   } catch (error: any) {
-    console.error("Chat API Error:", error);
-    let errorMessage = "Internal server error while processing your request.";
-    const statusCode = error.status || error.statusCode || 500;
-
-    // We intentionally do not leak error.message back to the client
-    // as it can expose system internals, stack traces, or API keys.
-
+    console.error("Chat API Error:", error?.message || error);
+    const safe = formatSafeError(error);
     if (!res.headersSent) {
-      res.status(statusCode).json({ error: errorMessage });
+      res.status(safe.status).json({ error: safe.message });
     } else {
-      res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: safe.message })}\n\n`);
       res.write(`data: [DONE]\n\n`);
       res.end();
     }

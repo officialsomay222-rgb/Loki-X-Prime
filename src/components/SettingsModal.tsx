@@ -15,6 +15,8 @@ import { ReportOverlay } from './ReportOverlay';
 import { ClearConfirmOverlay } from './ClearConfirmOverlay';
 import { PickerOverlay } from './PickerOverlay';
 import { AssistantIntroOverlay } from './AssistantIntroOverlay';
+import { fetchProviderStatus, type ProviderStatus } from '../services/geminiService';
+import { toast } from 'sonner';
 
 
 interface SettingsModalProps {
@@ -251,8 +253,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showPicker, setShowPicker] = useState<{ label: string, options: any[], value: any, onChange: (val: any) => void, rect?: DOMRect } | null>(null);
   const [showAssistantIntro, setShowAssistantIntro] = useState(false);
-    const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showMemories, setShowMemories] = useState(false);
+  const [memoriesDraft, setMemoriesDraft] = useState('');
+  const [engineStatus, setEngineStatus] = useState<ProviderStatus | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchProviderStatus().then(setEngineStatus);
+    try {
+      setMemoriesDraft(localStorage.getItem('loki_memories') || '');
+    } catch {
+      // ignore
+    }
+  }, [isOpen]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -779,6 +794,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   />
                 </SettingSection>
 
+                {/* Live AI Engine Health */}
+                <SettingSection title="AI Engine Health" delay={0.42}>
+                  <div className="p-4 space-y-2.5 text-xs">
+                    {[
+                      {
+                        name: 'Gemini (Helium / 3.8 Flash)',
+                        ok: engineStatus ? engineStatus.engines.gemini : null,
+                        detail: engineStatus?.engines.gemini ? 'Connected' : 'Missing Key',
+                      },
+                      {
+                        name: 'Groq (GPT-OSS / Qwen / Whisper)',
+                        ok: engineStatus ? engineStatus.engines.groq : null,
+                        detail: engineStatus?.engines.groq ? 'Connected' : 'Missing Key',
+                      },
+                      {
+                        name: 'Free Image Engine',
+                        ok: engineStatus ? Boolean(engineStatus.engines.imagePrimary) : null,
+                        detail: engineStatus?.engines.imagePrimary || 'Checking...',
+                      },
+                      {
+                        name: 'Live Web Search',
+                        ok: engineStatus ? Boolean(engineStatus.engines.searchPrimary) : null,
+                        detail: engineStatus?.engines.searchPrimary || 'Checking...',
+                      },
+                    ].map((row) => (
+                      <div key={row.name} className="flex items-center justify-between gap-3 py-1 border-b border-slate-200/40 dark:border-white/5 last:border-0">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">{row.name}</span>
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-semibold ${row.ok === true ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : row.ok === false ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-slate-500/10 text-slate-400'}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${row.ok === true ? 'bg-emerald-400' : row.ok === false ? 'bg-amber-400' : 'bg-slate-400 animate-pulse'}`} />
+                          {row.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </SettingSection>
+
                 {/* Data & Privacy */}
                 <SettingSection title="Data & Privacy" delay={0.45}>
                   <SettingItem 
@@ -794,14 +845,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   />
                   <SettingItem 
                     icon={Shield} 
-                    label="Data Controls" 
-                    onClick={() => {}}
+                    label="Data Controls"
+                    subLabel="Download JSON backup"
+                    onClick={() => {
+                      onExportChat();
+                      toast.success('Backup export triggered');
+                    }}
                   />
                   <SettingItem 
                     icon={Database} 
-                    label="Memories" 
+                    label="Memories"
+                    subLabel={memoriesDraft.trim() ? 'Active' : 'Empty'}
                     noBorder
-                    onClick={() => {}}
+                    onClick={() => setShowMemories(true)}
                   />
                 </SettingSection>
 
@@ -842,10 +898,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   transition={{ delay: 0.6, duration: 0.5 }}
                   className="text-center space-y-4 py-12 border-t border-slate-100 dark:border-white/5 mt-8"
                 >
-                  <p className="text-[9px] text-slate-500 dark:text-[#717171] uppercase tracking-[0.4em] font-black opacity-40">Loki Prime X v2.5.0</p>
+                  <p className="text-[9px] text-slate-500 dark:text-[#717171] uppercase tracking-[0.4em] font-black opacity-40">Loki X Prime v2.0.0</p>
                   <div className="flex flex-col items-center gap-2">
                     <span className="text-[10px] text-slate-400 dark:text-[#666] font-bold uppercase tracking-[0.2em]">Crafted with passion by</span>
-                    <span className="text-base sm:text-lg font-black bg-gradient-to-r from-slate-900 via-blue-500 to-slate-900 dark:from-white dark:via-blue-400 dark:to-white bg-clip-text text-transparent drop-shadow-sm dark:drop-shadow-[0_0_15px_rgba(255,255,255,0.4)] animate-shimmer">
+                    <span className="text-base sm:text-lg font-black bg-gradient-to-r from-slate-900 via-cyan-500 to-slate-900 dark:from-white dark:via-cyan-400 dark:to-white bg-clip-text text-transparent drop-shadow-sm dark:drop-shadow-[0_0_15px_rgba(0,242,255,0.4)] animate-shimmer">
                       Somay a.k.a. Owner
                     </span>
                   </div>
@@ -868,6 +924,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   }} 
                   onClose={() => setShowEditProfile(false)} 
                 />
+              )}
+
+              {showMemories && (
+                <motion.div
+                  key="memories-overlay"
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  className="absolute inset-0 z-[120] bg-white dark:bg-[#0a0a0a] flex flex-col"
+                >
+                  <div
+                    className="flex items-center gap-4 p-4 border-b border-slate-200 dark:border-white/10"
+                    style={{ paddingTop: 'calc(0.9rem + var(--android-safe-top, env(safe-area-inset-top, 0px)))' }}
+                  >
+                    <button
+                      onClick={() => setShowMemories(false)}
+                      aria-label="Close Memories"
+                      className="tactile-btn p-2 rounded-full hover:bg-slate-100 dark:hover:bg-white/10"
+                    >
+                      <ChevronDown className="w-5 h-5 text-slate-900 dark:text-white" />
+                    </button>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">Loki Memories</h2>
+                  </div>
+                  <div className="flex-1 p-5 flex flex-col gap-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Add facts, preferences, or goals you want Loki to always remember across all chats and the floating Assistant.
+                    </p>
+                    <textarea
+                      value={memoriesDraft}
+                      onChange={(e) => setMemoriesDraft(e.target.value)}
+                      placeholder={"- My name is Somay\n- I build Android & React web apps\n- Keep code examples clean and modern"}
+                      className="flex-1 w-full rounded-2xl p-4 text-sm bg-slate-50 dark:bg-[#161616] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500/50 resize-none loki-scroll"
+                    />
+                    <button
+                      onClick={() => {
+                        try {
+                          localStorage.setItem('loki_memories', memoriesDraft.trim());
+                          toast.success('Memories saved!');
+                        } catch {
+                          toast.error('Failed to save memories');
+                        }
+                        setShowMemories(false);
+                      }}
+                      className="tactile-btn w-full py-3.5 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 text-[#05080d] font-bold shadow-lg"
+                    >
+                      Save Memories
+                    </button>
+                  </div>
+                </motion.div>
               )}
 
               {showTerms && <TermsOverlay key="terms" onClose={() => setShowTerms(false)} />}

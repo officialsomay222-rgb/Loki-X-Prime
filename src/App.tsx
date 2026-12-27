@@ -203,6 +203,7 @@ export default function App() {
     clearSessionMessages,
     setCurrentSessionId,
     sendMessage,
+    regenerateMessage,
     stopGeneration,
     togglePinSession,
     renameSession,
@@ -550,6 +551,11 @@ export default function App() {
               avatarUrl={avatarUrl}
               onEdit={message.role === "user" ? onEditMessageAction : undefined}
               onDelete={handleDeleteMessage}
+              onRegenerate={
+                message.role === "model" && currentSessionId
+                  ? () => regenerateMessage(currentSessionId, message.id)
+                  : undefined
+              }
               formatDate={formatDate}
               bubbleStyle={bubbleStyle}
               fontSize={fontSize}
@@ -580,9 +586,9 @@ export default function App() {
         className={`fixed inset-0 w-full h-full z-[9999] flex flex-col justify-between items-center transition-opacity duration-700 pb-12 pt-24 ${resolvedTheme === "light" ? "bg-[#ffffff]" : "bg-[#08080c]"}`}
         style={{
           paddingTop:
-            "calc(6rem + clamp(24px, env(safe-area-inset-top), 48px))",
+            "calc(5rem + var(--android-safe-top, env(safe-area-inset-top, 0px)))",
           paddingBottom:
-            "calc(3rem + clamp(0px, env(safe-area-inset-bottom), 32px))",
+            "calc(2.5rem + var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)))",
         }}
       >
         <div className="flex flex-col items-center justify-center gap-8 w-full max-w-[300px] my-auto mx-auto">
@@ -683,7 +689,16 @@ export default function App() {
       }}
       className={`app-wrapper ${theme} ${isAwakened ? "awakened-mode" : ""} ${fontClass}`}
     >
-      <CommandPalette isOpen={isCommandPaletteOpen} onClose={closeModal} />
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={closeModal}
+        onOpenSettings={() => openModal("settings")}
+        onOpenImageMode={() => {
+          inputRef.current?.setImageMode?.(true);
+          inputRef.current?.focus();
+        }}
+        onOpenVoice={() => inputRef.current?.openVoiceLive?.()}
+      />
       <NetworkStatusIndicator />
       {/* 1. Background Layer (Fixed, never moves) */}
       <AwakenedBackground
@@ -697,8 +712,8 @@ export default function App() {
         <div
           className="fixed inset-0 z-[100000] pointer-events-none flex justify-center items-center"
           style={{
-            paddingTop: "clamp(24px, env(safe-area-inset-top, 0px), 48px)",
-            paddingBottom: "clamp(0px, env(safe-area-inset-bottom, 0px), 32px)",
+            paddingTop: "var(--android-safe-top, env(safe-area-inset-top, 0px))",
+            paddingBottom: "var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))",
           }}
         >
           {/* Shockwave rendered strictly behind the avatar container */}
@@ -789,7 +804,7 @@ export default function App() {
             className="p-4 flex items-center justify-between border-b border-slate-200/50 dark:border-white/5 shrink-0"
             style={{
               paddingTop:
-                "calc(1rem + clamp(24px, env(safe-area-inset-top, 0px), 48px))",
+                "calc(0.9rem + var(--android-safe-top, env(safe-area-inset-top, 0px)))",
             }}
           >
             <div
@@ -821,13 +836,13 @@ export default function App() {
           </div>
 
           <div
-            className="flex-1 overflow-y-auto px-3 py-2 space-y-1 custom-scrollbar touch-pan-y transform-gpu overscroll-contain"
+            className="flex-1 overflow-y-auto px-3 py-2 space-y-1 loki-scroll touch-pan-y transform-gpu overscroll-contain"
             style={{
               WebkitOverflowScrolling: "touch",
               transform: "translateZ(0)",
               willChange: "transform",
               paddingBottom:
-                "calc(0.5rem + clamp(0px, env(safe-area-inset-bottom), 32px))",
+                "calc(0.5rem + var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)))",
             }}
           >
             <div className="text-[0.65rem] font-bold text-slate-500 dark:text-[#6b6b80] uppercase tracking-[0.3em] mb-3 px-4 mt-2">
@@ -903,27 +918,39 @@ export default function App() {
             className="p-4 border-t border-slate-200/50 dark:border-white/5 space-y-2 mt-auto"
             style={{
               paddingBottom:
-                "calc(1rem + clamp(16px, env(safe-area-inset-bottom, 0px), 32px))",
+                "calc(0.9rem + var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)))",
             }}
           >
             {sessions.length > 0 && (
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                whileHover={{ filter: "brightness(1.2)" }}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Are you sure you want to clear all timelines?",
-                    )
-                  ) {
-                    clearAllSessions();
-                  }
-                }}
-                className="flex items-center gap-3 w-full px-4 py-2.5 text-xs font-bold text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-all border border-transparent"
-              >
-                <Trash2 className="w-4 h-4" />
-                CLEAR ALL TIMELINES
-              </motion.button>
+              isConfirmingClear ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      clearAllSessions();
+                      setIsConfirmingClear(false);
+                    }}
+                    className="tactile-btn flex-1 px-3 py-2 text-xs font-bold rounded-lg bg-rose-600 text-white hover:bg-rose-500"
+                  >
+                    CONFIRM CLEAR
+                  </button>
+                  <button
+                    onClick={() => setIsConfirmingClear(false)}
+                    className="tactile-btn px-3 py-2 text-xs font-bold rounded-lg bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  whileHover={{ filter: "brightness(1.1)" }}
+                  onClick={() => setIsConfirmingClear(true)}
+                  className="flex items-center gap-3 w-full px-4 py-2.5 text-xs font-bold text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-all border border-transparent"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  CLEAR ALL TIMELINES
+                </motion.button>
+              )
             )}
             <motion.button
               whileTap={{ scale: 0.97 }}

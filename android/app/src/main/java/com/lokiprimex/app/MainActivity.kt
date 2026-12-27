@@ -20,12 +20,14 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -37,13 +39,30 @@ class MainActivity : ComponentActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
-    private val FILE_CHOOSER_RESULT_CODE = 1
     private val BASE_URL = "https://loki-x-prime.vercel.app"
 
-    // Latest CSS inset values (in dp / CSS px) injected into the WebView
     private var safeTopDp = 0f
     private var safeBottomDp = 0f
     private var kbBottomDp = 0f
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        var results: Array<Uri>? = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data
+            if (data != null) {
+                val clipData = data.clipData
+                if (clipData != null && clipData.itemCount > 0) {
+                    results = Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
+                } else {
+                    data.dataString?.let { results = arrayOf(Uri.parse(it)) }
+                }
+            }
+        }
+        fileUploadCallback?.onReceiveValue(results)
+        fileUploadCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +90,8 @@ class MainActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
+                cacheMode = WebSettings.LOAD_DEFAULT
                 useWideViewPort = true
                 setSupportZoom(false)
                 allowFileAccess = true
@@ -101,27 +122,20 @@ class MainActivity : ComponentActivity() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?
                 ): Boolean {
-                    if (fileUploadCallback != null) {
-                        fileUploadCallback?.onReceiveValue(null)
-                        fileUploadCallback = null
-                    }
-
+                    fileUploadCallback?.onReceiveValue(null)
                     fileUploadCallback = filePathCallback
 
-                    val intent = fileChooserParams?.createIntent()
-                    if (intent == null) {
+                    val intent = fileChooserParams?.createIntent() ?: run {
                         fileUploadCallback = null
                         return false
                     }
-                    try {
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, FILE_CHOOSER_RESULT_CODE)
+                    return try {
+                        fileChooserLauncher.launch(intent)
+                        true
                     } catch (e: Exception) {
                         fileUploadCallback = null
-                        return false
+                        false
                     }
-
-                    return true
                 }
             }
 
@@ -153,7 +167,6 @@ class MainActivity : ComponentActivity() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
-            window.isStatusBarContrastEnforced = false
         }
 
         val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -176,7 +189,6 @@ class MainActivity : ComponentActivity() {
             safeBottomDp = bottomBarPx / density
             kbBottomDp = if (imeVisible) (ime.bottom / density) + 4f else 0f
 
-            // Keep WebView 100% edge-to-edge full screen — CSS handles inner content spacing!
             injectInsetsToCss()
             windowInsets
         }
@@ -185,15 +197,12 @@ class MainActivity : ComponentActivity() {
 
     private fun injectInsetsToCss() {
         if (!::webView.isInitialized) return
-        val top = safeTopDp
-        val bottom = safeBottomDp
-        val kb = kbBottomDp
         val js = """
             (function() {
               var r = document.documentElement.style;
-              r.setProperty('--android-safe-top', '${top}px');
-              r.setProperty('--android-safe-bottom', '${bottom}px');
-              r.setProperty('--android-kb-bottom', '${kb}px');
+              r.setProperty('--android-safe-top', '${safeTopDp}px');
+              r.setProperty('--android-safe-bottom', '${safeBottomDp}px');
+              r.setProperty('--android-kb-bottom', '${kbBottomDp}px');
             })();
         """.trimIndent()
         webView.post {
@@ -204,9 +213,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val targetUrl = resolveLaunchUrl(intent)
         if (::webView.isInitialized) {
-            webView.loadUrl(targetUrl)
+            webView.loadUrl(resolveLaunchUrl(intent))
         }
     }
 
@@ -233,33 +241,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             else -> BASE_URL
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == FILE_CHOOSER_RESULT_CODE) {
-            if (fileUploadCallback == null) {
-                @Suppress("DEPRECATION")
-                super.onActivityResult(requestCode, resultCode, data)
-                return
-            }
-
-            var results: Array<Uri>? = null
-            if (resultCode == Activity.RESULT_OK) {
-                if (data != null) {
-                    val dataString = data.dataString
-                    if (dataString != null) {
-                        results = arrayOf(Uri.parse(dataString))
-                    }
-                }
-            }
-
-            fileUploadCallback?.onReceiveValue(results)
-            fileUploadCallback = null
-        } else {
-            @Suppress("DEPRECATION")
-            super.onActivityResult(requestCode, resultCode, data)
         }
     }
 

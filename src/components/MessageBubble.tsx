@@ -11,6 +11,10 @@ import {
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Volume2,
+  RotateCcw,
+  Globe,
+  ExternalLink,
 } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -27,6 +31,7 @@ import {
 } from "../contexts/SettingsContext";
 import { HeaderInfinityLogo, InfinityLogo } from "./Logos";
 import { Message } from "../contexts/ChatContext";
+import { speakText } from "../services/geminiService";
 
 import { useSmoothStream } from "../hooks/useSmoothStream";
 import { AudioPlayer } from "./AudioPlayer";
@@ -189,70 +194,71 @@ const MarkdownImage = ({ node, ...props }: any) => {
       {isFullscreen && (
         <div
           className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center animate-in fade-in duration-300"
-          style={{ paddingTop: 'clamp(24px, env(safe-area-inset-top, 0px), 48px)', paddingBottom: 'clamp(0px, env(safe-area-inset-bottom, 0px), 32px)' }}
+          style={{
+            paddingTop: 'var(--android-safe-top, env(safe-area-inset-top, 0px))',
+            paddingBottom: 'var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))',
+          }}
           onClick={() => setIsFullscreen(false)}
         >
           <button
             aria-label="Close fullscreen"
-            className="absolute top-6 right-6 p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-50 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            className="tactile-btn absolute right-5 p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-50"
+            style={{ top: 'calc(1rem + var(--android-safe-top, env(safe-area-inset-top, 0px)))' }}
             onClick={(e) => {
               e.stopPropagation();
               setIsFullscreen(false);
             }}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
           </button>
 
-          {isDataUri && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                const link = document.createElement("a");
-                link.href = safeSrc;
-                link.download = `loki-prime-gen-${Date.now()}.jpg`;
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-              }}
-              aria-label="Download image"
-              className="absolute bottom-8 left-1/2 -translate-x-1/2 px-6 py-3 rounded-full bg-white/20 text-white hover:bg-white/40 hover:text-white border border-white/50 transition-all z-50 flex items-center gap-2 font-bold tracking-wider shadow-[0_0_20px_rgba(255,255,255,0.3)] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              DOWNLOAD IMAGE
-            </button>
-          )}
+          <button
+            onClick={async (e) => {
+              e.stopPropagation();
+              try {
+                if (isDataUri) {
+                  const link = document.createElement("a");
+                  link.href = safeSrc;
+                  link.download = `loki-prime-${Date.now()}.png`;
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                } else {
+                  const res = await fetch(safeSrc);
+                  const blob = await res.blob();
+                  const blobUrl = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = blobUrl;
+                  link.download = `loki-prime-${Date.now()}.jpg`;
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                  URL.revokeObjectURL(blobUrl);
+                }
+              } catch {
+                window.open(safeSrc, "_blank", "noopener,noreferrer");
+              }
+            }}
+            aria-label="Download image"
+            className="tactile-btn absolute left-1/2 -translate-x-1/2 px-6 py-3 rounded-full bg-white/15 backdrop-blur-md text-white hover:bg-white/25 border border-white/30 z-50 flex items-center gap-2 text-xs font-bold tracking-wider shadow-xl"
+            style={{ bottom: 'calc(1.5rem + var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            DOWNLOAD
+          </button>
 
           <img
             {...props}
+            src={safeSrc}
             alt={props.alt || "Fullscreen image preview"}
-            className="max-w-[95vw] max-h-[90vh] object-contain rounded-lg shadow-2xl animate-in zoom-in-95 duration-300"
+            className="max-w-[95vw] max-h-[85vh] object-contain rounded-xl shadow-2xl animate-in zoom-in-95 duration-300"
             onClick={(e) => e.stopPropagation()}
           />
         </div>
@@ -621,6 +627,7 @@ interface MessageBubbleProps {
   avatarUrl: string;
   onEdit?: (text: string) => void;
   onDelete?: (id: string) => void;
+  onRegenerate?: () => void;
   formatDate: (date: Date) => string;
   bubbleStyle: BubbleStyle;
   fontSize: FontSize;
@@ -647,6 +654,7 @@ export const MessageBubble = memo(
     avatarUrl,
     onEdit,
     onDelete,
+    onRegenerate,
     formatDate,
     bubbleStyle,
     fontSize,
@@ -666,14 +674,26 @@ export const MessageBubble = memo(
     resolvedTheme = 'dark',
   }: MessageBubbleProps) => {
     const [isCopied, setIsCopied] = useState(false);
+    const [isSpeaking, setIsSpeaking] = useState(false);
 
     const handleCopy = () => {
       navigator.clipboard.writeText(message.content).then(() => {
         setIsCopied(true);
+        window.AndroidNative?.hapticTap?.();
         setTimeout(() => setIsCopied(false), 2000);
       }).catch(err => {
         console.error('Failed to copy message: ', err);
       });
+    };
+
+    const handleSpeak = async () => {
+      if (isSpeaking) return;
+      setIsSpeaking(true);
+      try {
+        await speakText(message.content);
+      } finally {
+        setIsSpeaking(false);
+      }
     };
 
     const [isThinkingOpen, setIsThinkingOpen] = useState(false);
@@ -695,10 +715,8 @@ export const MessageBubble = memo(
     const gapClass = messageDensity === 'compact' ? 'gap-1' : 'gap-2';
     const bubblePadding = messageDensity === 'compact' ? 'px-3 py-1.5 sm:px-4 sm:py-2' : 'px-4 py-3 sm:px-5 sm:py-4';
     
-    const accentHex = resolvedTheme === 'light' ? '#0f172a' : '#ffffff';
+    const accentHex = resolvedTheme === 'light' ? '#0f172a' : '#00f2ff';
     const accentClass = resolvedTheme === 'light' ? 'text-slate-900' : 'text-white';
-    const bgAccentClass = 'bg-white/10';
-    const borderAccentClass = 'border-white/20';
 
     const blurClass = blurIntensity === 'none' ? '' : blurIntensity === 'low' ? 'backdrop-blur-sm' : blurIntensity === 'high' ? 'backdrop-blur-xl' : 'backdrop-blur-md';
     const alignmentClass = chatAlignment === 'left' ? 'items-start' : 'items-end';
@@ -706,55 +724,106 @@ export const MessageBubble = memo(
     const avatarShapeClass = avatarShape === 'circle' ? 'rounded-full' : avatarShape === 'square' ? 'rounded-none' : 'rounded-md';
     const shadowClass = messageShadow === 'none' ? 'shadow-none' : messageShadow === 'sm' ? 'shadow-sm hover:shadow-md' : messageShadow === 'md' ? 'shadow-md hover:shadow-lg' : 'shadow-lg hover:shadow-xl';
 
+    const formatModelBadge = (model?: string) => {
+      if (!model) return null;
+      if (model.includes('helium')) return 'Gemini Helium';
+      if (model.includes('3.8-flash')) return 'Gemini 3.8';
+      if (model.includes('2.5-flash')) return 'Gemini Flash';
+      if (model.includes('gpt-oss-120b')) return 'GPT-OSS 120B';
+      if (model.includes('gpt-oss-20b')) return 'GPT-OSS 20B';
+      if (model.includes('qwen')) return 'Qwen 3.8';
+      if (model.includes('cloudflare')) return 'FLUX CF';
+      if (model.includes('huggingface')) return 'FLUX HF';
+      if (model.includes('pollinations')) return 'Pollinations';
+      return model;
+    };
+
+    const modelBadge = formatModelBadge(message.model);
+
     if (message.role === "model") {
       return (
         <motion.div
-          initial={messageAnimation ? { opacity: 0, y: 20, scale: 0.95 } : false}
+          initial={messageAnimation ? { opacity: 0, y: 16, scale: 0.98 } : false}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: "spring", damping: 30, stiffness: 400, mass: 0.8 }}
           className={`flex flex-col ${gapClass} w-full px-2 sm:px-4 gpu-accelerate`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {showAvatars && (
               <div className="w-6 h-6 sm:w-7 sm:h-7 shrink-0">
                 <HeaderInfinityLogo className="w-full h-full" />
               </div>
             )}
-            <div className="flex items-center gap-2 px-1.5 flex-wrap">
+            <div className="flex items-center gap-2 px-1 flex-wrap">
               <span className="text-[10px] sm:text-[11px] font-bold tracking-wider text-slate-500 dark:text-slate-400 uppercase font-mono">
                 Loki Prime
               </span>
 
-              {message.reasoning && (
-                <div className="flex items-center">
-                  <span className="text-slate-500 dark:text-slate-400 mx-1">•</span>
-                  <button
-                    onClick={() => setIsThinkingOpen(!isThinkingOpen)}
-                    title="Toggle thinking" aria-label="Toggle thinking"
-                    className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono tracking-wider text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition-colors uppercase focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
-                  >
-                    <Sparkles className="w-3 h-3 text-blue-500 dark:text-blue-400" />
-                    <span>Loki's Thinking</span>
-                    {isThinkingOpen ? (
-                      <ChevronUp className="w-3 h-3 opacity-50" />
-                    ) : (
-                      <ChevronDown className="w-3 h-3 opacity-50" />
-                    )}
-                  </button>
-                </div>
+              {modelBadge && (
+                <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 border border-cyan-500/20">
+                  {modelBadge}
+                </span>
               )}
 
-            {!message.content && !message.audioUrl && (
-              <span className={`text-[9px] sm:text-[10px] font-mono ${accentClass} animate-pulse ml-1`}>
-                {message.isImage ? "GENERATING..." : "THINKING..."}
-              </span>
-            )}
-          </div>
+              {message.sources && message.sources.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20">
+                  <Globe className="w-2.5 h-2.5" />
+                  {message.sources.length} sources
+                </span>
+              )}
+
+              {message.reasoning && (
+                <button
+                  onClick={() => setIsThinkingOpen(!isThinkingOpen)}
+                  title="Toggle thinking" aria-label="Toggle thinking"
+                  className="flex items-center gap-1 text-[10px] sm:text-[11px] font-mono tracking-wider text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition-colors uppercase"
+                >
+                  <Sparkles className="w-3 h-3 text-cyan-500 dark:text-cyan-400" />
+                  <span>Thinking</span>
+                  {isThinkingOpen ? (
+                    <ChevronUp className="w-3 h-3 opacity-60" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 opacity-60" />
+                  )}
+                </button>
+              )}
+
+              {!message.content && !message.audioUrl && (
+                <span className="text-[9px] sm:text-[10px] font-mono text-cyan-500 animate-pulse ml-1">
+                  {message.isImage ? "CREATING IMAGE..." : "THINKING..."}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="relative group w-full">
+          {/* Clickable Web Search Source Pills */}
+          {message.sources && message.sources.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 loki-scroll px-1">
+              {message.sources.map((src, idx) => (
+                <a
+                  key={`${src.url}-${idx}`}
+                  href={src.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="source-pill shrink-0 text-slate-700 dark:text-slate-200"
+                  title={src.title}
+                >
+                  <img
+                    src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(src.domain)}&sz=32`}
+                    alt=""
+                    className="w-3.5 h-3.5 rounded-sm shrink-0"
+                    loading="lazy"
+                  />
+                  <span className="truncate">{src.domain}</span>
+                  <ExternalLink className="w-2.5 h-2.5 opacity-50 shrink-0" />
+                </a>
+              ))}
+            </div>
+          )}
+
+          <div className="relative w-full">
             <div
-              className={`relative transition-all duration-300 ${densityClass} text-slate-800/90 dark:text-white/90`}
+              className={`relative transition-all duration-300 ${densityClass} text-slate-800/95 dark:text-white/92`}
             >
               {message.reasoning && (
                 <AnimatePresence>
@@ -764,9 +833,9 @@ export const MessageBubble = memo(
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.2 }}
-                      className="overflow-hidden mb-4"
+                      className="overflow-hidden mb-3"
                     >
-                      <div className="bg-slate-100 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 px-3 sm:px-4 py-3 sm:py-4 text-[0.85em] text-slate-600 dark:text-slate-400 italic">
+                      <div className="bg-slate-100 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 px-3 sm:px-4 py-2.5 text-[0.85em] text-slate-600 dark:text-slate-400 italic">
                         <MemoizedMarkdown
                           content={message.reasoning}
                           textReveal="none"
@@ -787,31 +856,25 @@ export const MessageBubble = memo(
                 )}
                 {message.content ? (
                   message.content.startsWith("SYSTEM ERROR:") ? (
-                    <div className="flex items-start gap-3 p-3 sm:p-4 rounded-lg bg-red-500/10 border border-red-500/20 text-red-500 dark:text-red-400">
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="shrink-0 mt-0.5"
-                      >
-                        <circle cx="12" cy="12" r="10" />
-                        <line x1="12" y1="8" x2="12" y2="12" />
-                        <line x1="12" y1="16" x2="12.01" y2="16" />
-                      </svg>
+                    <div className="flex items-start justify-between gap-3 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300">
                       <div className="flex flex-col gap-1">
-                        <span className="font-bold text-xs sm:text-sm uppercase tracking-wider">
+                        <span className="font-bold text-xs uppercase tracking-wider">
                           Generation Failed
                         </span>
                         <span className="text-sm">
                           {message.content.replace("SYSTEM ERROR:", "").trim()}
                         </span>
                       </div>
+                      {onRegenerate && (
+                        <button
+                          type="button"
+                          onClick={onRegenerate}
+                          className="tactile-btn shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Retry
+                        </button>
+                      )}
                     </div>
                   ) : message.isImage && message.content.startsWith("![") ? (
                     <MarkdownImage
@@ -829,47 +892,67 @@ export const MessageBubble = memo(
                 ) : message.isImage ? (
                   <ImageGenerationPlaceholder />
                 ) : !message.audioUrl ? (
-                  <div className="flex items-center gap-1 h-4 sm:h-5">
+                  <div className="flex items-center gap-1.5 h-5">
                     <span
-                      className={`w-1 h-1 sm:w-1.5 sm:h-1.5 ${accentClass} rounded-full animate-bounce`}
-                      style={{ animationDelay: "0ms", backgroundColor: accentHex, boxShadow: `0 0 6px ${accentHex}80` }}
+                      className="w-1.5 h-1.5 rounded-full animate-bounce"
+                      style={{ animationDelay: "0ms", backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
                     ></span>
                     <span
-                      className={`w-1 h-1 sm:w-1.5 sm:h-1.5 ${accentClass} rounded-full animate-bounce`}
-                      style={{ animationDelay: "150ms", backgroundColor: accentHex, boxShadow: `0 0 6px ${accentHex}80` }}
+                      className="w-1.5 h-1.5 rounded-full animate-bounce"
+                      style={{ animationDelay: "150ms", backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
                     ></span>
                     <span
-                      className={`w-1 h-1 sm:w-1.5 sm:h-1.5 ${accentClass} rounded-full animate-bounce`}
-                      style={{ animationDelay: "300ms", backgroundColor: accentHex, boxShadow: `0 0 6px ${accentHex}80` }}
+                      className="w-1.5 h-1.5 rounded-full animate-bounce"
+                      style={{ animationDelay: "300ms", backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
                     ></span>
                   </div>
                 ) : null}
               </div>
             </div>
 
-            {/* Copy & Delete Buttons */}
-            {message.content && (
-              <div className="absolute -right-2 sm:-right-4 top-2 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-all">
+            {/* Always-accessible Touch-Friendly Action Bar */}
+            {message.content && !message.content.startsWith("SYSTEM ERROR:") && (
+              <div className="flex items-center gap-1 pt-1 px-1">
                 <button
+                  type="button"
                   onClick={handleCopy}
-                  aria-label="Copy text"
-                  className={`p-1.5 rounded-lg bg-white/80 dark:bg-black/80 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:${accentClass} focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none`}
-                  title="Copy text"
+                  aria-label="Copy response"
+                  className="tactile-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10"
                 >
-                  {isCopied ? (
-                    <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-green-500" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  )}
+                  {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
                 </button>
+                {!message.isImage && (
+                  <button
+                    type="button"
+                    onClick={handleSpeak}
+                    aria-label="Read aloud"
+                    className={`tactile-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium hover:bg-slate-200/70 dark:hover:bg-white/10 ${isSpeaking ? 'text-cyan-500' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
+                  >
+                    <Volume2 className={`w-3.5 h-3.5 ${isSpeaking ? 'animate-pulse' : ''}`} />
+                    <span>{isSpeaking ? 'Speaking' : 'Speak'}</span>
+                  </button>
+                )}
+                {onRegenerate && (
+                  <button
+                    type="button"
+                    onClick={onRegenerate}
+                    aria-label="Regenerate response"
+                    className="tactile-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-300 hover:bg-slate-200/70 dark:hover:bg-white/10"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry</span>
+                  </button>
+                )}
                 {onDelete && (
                   <button
+                    type="button"
                     onClick={() => onDelete(message.id)}
                     aria-label="Delete message"
-                    className="p-1.5 rounded-lg bg-white/50 dark:bg-black/50 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+                    className="tactile-btn ml-auto p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10"
                     title="Delete message"
                   >
-                    <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -881,12 +964,12 @@ export const MessageBubble = memo(
 
     return (
       <motion.div
-        initial={messageAnimation ? { opacity: 0, y: 20, scale: 0.95 } : false}
+        initial={messageAnimation ? { opacity: 0, y: 16, scale: 0.98 } : false}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", damping: 30, stiffness: 400, mass: 0.8 }}
         className={`flex ${chatAlignment === 'left' ? 'justify-start' : 'justify-end'} w-full px-2 sm:px-4 gpu-accelerate`}
       >
-        <div className={`flex flex-col ${gapClass} max-w-[95%] sm:max-w-[85%] ${alignmentClass}`}>
+        <div className={`flex flex-col ${gapClass} max-w-[92%] sm:max-w-[82%] ${alignmentClass}`}>
           <div className={`flex items-center gap-2 px-1.5 ${chatAlignment === 'left' ? 'flex-row-reverse' : ''}`}>
             <span className="text-[9px] sm:text-[10px] font-bold tracking-wider text-slate-500 dark:text-[#888] uppercase">
               {commanderName}
@@ -894,11 +977,6 @@ export const MessageBubble = memo(
             {timestampFormat !== 'hidden' && (
               <span className="text-[8px] sm:text-[9px] font-mono text-slate-400 dark:text-[#6b6b80]">
                 {timestampFormat === '24h' ? message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : formatDate(message.timestamp)}
-              </span>
-            )}
-            {message.status === "pending" && (
-              <span className={`text-[8px] sm:text-[9px] font-mono ${accentClass} animate-pulse`}>
-                PENDING
               </span>
             )}
             {showAvatars && (
@@ -914,74 +992,71 @@ export const MessageBubble = memo(
             )}
           </div>
 
-          <div className="relative group w-full">
+          <div className="relative w-full">
             <div
-              className={`relative group/bubble transition-all duration-500 ${bubblePadding} ${blurClass} border ${shadowClass} overflow-hidden ${
+              className={`relative transition-all duration-300 ${bubblePadding} ${blurClass} border ${shadowClass} overflow-hidden ${
                 bubbleStyle === "glass"
-                  ? `bg-white/10 dark:bg-white/5 border-white/20 dark:border-white/10 text-slate-900/90 dark:text-white/90 rounded-2xl sm:rounded-3xl ${chatAlignment === 'left' ? 'rounded-tl-sm' : 'rounded-tr-sm'}`
-                  : `bg-slate-100/40 dark:bg-white/10 border-slate-200/50 dark:border-white/10 text-slate-900/90 dark:text-white/90 rounded-xl sm:rounded-2xl ${chatAlignment === 'left' ? 'rounded-tl-sm' : 'rounded-tr-sm'}`
+                  ? `bg-white/70 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/12 text-slate-900 dark:text-white/95 rounded-2xl sm:rounded-3xl ${chatAlignment === 'left' ? 'rounded-tl-sm' : 'rounded-tr-sm'}`
+                  : `bg-slate-100 dark:bg-[#171a24] border-slate-200 dark:border-white/10 text-slate-900 dark:text-white/95 rounded-xl sm:rounded-2xl ${chatAlignment === 'left' ? 'rounded-tl-sm' : 'rounded-tr-sm'}`
               }`}
             >
               {message.audioUrl && (
-                <div className="mb-3">
+                <div className="mb-2.5">
                   <AudioPlayer url={message.audioUrl} autoPlay={false} />
                 </div>
               )}
               {message.attachments && message.attachments.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-3">
+                <div className="flex flex-wrap gap-2 mb-2.5">
                   {message.attachments.map((att, index) => (
-                    <div key={index} className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg overflow-hidden border border-slate-200 dark:border-white/20 shadow-sm">
+                    <div key={index} className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-white/20 shadow-sm">
                       <img src={`data:${att.mimeType};base64,${att.data}`} alt={`attachment-${index}`} className="w-full h-full object-cover" />
                     </div>
                   ))}
                 </div>
               )}
               {message.content && (
-                <div
-                  className={`whitespace-pre-wrap ${userFontSizeClass} leading-relaxed font-medium`}
-                >
+                <div className={`whitespace-pre-wrap ${userFontSizeClass} leading-relaxed font-medium`}>
                   {message.content}
                 </div>
               )}
             </div>
 
-            {/* Copy, Edit & Delete Buttons */}
+            {/* Subtle Touch-Friendly User Actions */}
             {(message.content || message.audioUrl) && (
-              <div className="absolute -left-8 sm:-left-10 top-2 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-all">
+              <div className={`flex items-center gap-1 pt-0.5 px-1 ${chatAlignment === 'left' ? 'justify-start' : 'justify-end'}`}>
                 {!message.audioUrl && (
                   <>
                     <button
+                      type="button"
                       onClick={handleCopy}
-                      aria-label="Copy text"
-                      className="p-1.5 rounded-lg bg-white/80 dark:bg-black/80 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-white focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
-                      title="Copy text"
+                      aria-label="Copy message"
+                      className="tactile-btn p-1 rounded-md text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                      title="Copy"
                     >
-                      {isCopied ? (
-                        <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-green-500" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      )}
+                      {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                     </button>
                     {onEdit && (
                       <button
+                        type="button"
                         onClick={() => onEdit(message.content)}
                         aria-label="Edit message"
-                        className="p-1.5 rounded-lg bg-white/80 dark:bg-black/80 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-white focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
-                        title="Edit message"
+                        className="tactile-btn p-1 rounded-md text-slate-400 hover:text-cyan-500"
+                        title="Edit"
                       >
-                        <Edit2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                        <Edit2 className="w-3 h-3" />
                       </button>
                     )}
                   </>
                 )}
                 {onDelete && (
                   <button
+                    type="button"
                     onClick={() => onDelete(message.id)}
                     aria-label="Delete message"
-                    className="p-1.5 rounded-lg bg-white/50 dark:bg-black/50 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
-                    title="Delete message"
+                    className="tactile-btn p-1 rounded-md text-slate-400 hover:text-rose-500"
+                    title="Delete"
                   >
-                    <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <Trash2 className="w-3 h-3" />
                   </button>
                 )}
               </div>
@@ -995,6 +1070,9 @@ export const MessageBubble = memo(
     return (
       prevProps.message.id === nextProps.message.id &&
       prevProps.message.content === nextProps.message.content &&
+      prevProps.message.reasoning === nextProps.message.reasoning &&
+      prevProps.message.sources === nextProps.message.sources &&
+      prevProps.message.model === nextProps.message.model &&
       prevProps.message.status === nextProps.message.status &&
       prevProps.message.isImage === nextProps.message.isImage &&
       prevProps.message.audioUrl === nextProps.message.audioUrl &&
@@ -1020,6 +1098,7 @@ export const MessageBubble = memo(
       prevProps.messageShadow === nextProps.messageShadow &&
       prevProps.onEdit === nextProps.onEdit &&
       prevProps.onDelete === nextProps.onDelete &&
+      prevProps.onRegenerate === nextProps.onRegenerate &&
       prevProps.formatDate === nextProps.formatDate
     );
   }
