@@ -247,8 +247,10 @@ export default function App() {
     const checkAssistantMode = async () => {
       // Check URL search params
       const params = new URLSearchParams(window.location.search);
-      if (params.get("assistant") === "true") {
+      if (params.get("assistant") === "true" || params.get("source") === "assistant") {
         setIsAssistantMode(true);
+        setIsBooting(false);
+        return;
       }
 
       setIsAssistantMode(false);
@@ -257,6 +259,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasQuickAction = Boolean(
+      urlParams.get("action") ||
+      urlParams.get("command") ||
+      urlParams.get("share") === "true"
+    );
+
+    if (hasQuickAction) {
+      setIsBooting(false);
+      return;
+    }
+
     const timer = setTimeout(() => {
       setIsBooting(false);
       if (window.AndroidNative) {
@@ -274,31 +288,55 @@ export default function App() {
     };
   }, []);
 
-  // Handle PWA shortcuts and share target
+  // Handle PWA/TWA/Android widget shortcuts, deep links, and share target
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
+    let shouldCleanUrl = false;
 
     if (urlParams.get("settings") === "true") {
       openModal("settings");
-      // Clean up URL
-      window.history.replaceState({}, document.title, window.location.pathname);
+      shouldCleanUrl = true;
+    }
+
+    const action = urlParams.get("action");
+    if (action) {
+      shouldCleanUrl = true;
+      setTimeout(() => {
+        if (action === "voice") {
+          inputRef.current?.openVoiceLive?.();
+        } else if (action === "image") {
+          inputRef.current?.setImageMode?.(true);
+          inputRef.current?.focus();
+        } else if (action === "ask") {
+          inputRef.current?.focus();
+        }
+        window.AndroidNative?.hapticTap?.();
+      }, 150);
     }
 
     const command = urlParams.get("command");
     if (command) {
-      // Handle web+loki:// protocol
-      window.history.replaceState({}, document.title, window.location.pathname);
+      shouldCleanUrl = true;
+      setTimeout(() => {
+        inputRef.current?.setInput(command);
+        inputRef.current?.focus();
+      }, 150);
     }
 
     const shareText = urlParams.get("text");
     const shareUrl = urlParams.get("url");
     if (shareText || shareUrl) {
-      // Handle share target
       const initialMessage = [shareText, shareUrl].filter(Boolean).join("\n");
-      if (initialMessage && inputRef.current) {
-        inputRef.current.setInput(initialMessage);
-        // Trigger synthetic change event if needed by ChatInput
-      }
+      shouldCleanUrl = true;
+      setTimeout(() => {
+        if (initialMessage && inputRef.current) {
+          inputRef.current.setInput(initialMessage);
+          inputRef.current.focus();
+        }
+      }, 150);
+    }
+
+    if (shouldCleanUrl) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, [openModal]);

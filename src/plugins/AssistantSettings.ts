@@ -4,7 +4,15 @@ export interface AssistantSettingsPlugin {
 
 const AssistantSettings: AssistantSettingsPlugin = {
   openAssistantSettings: async () => {
-    console.warn('AssistantSettings plugin is natively handled or mocked.');
+    if (typeof window !== 'undefined' && window.AndroidNative?.openAssistantSettings) {
+      window.AndroidNative.openAssistantSettings();
+      return;
+    }
+    if (typeof window !== 'undefined' && window.AndroidNative?.showToast) {
+      window.AndroidNative.showToast('Open Settings > Apps > Default Apps > Digital Assistant');
+      return;
+    }
+    console.info('AssistantSettings: open Settings > Default Apps > Digital Assistant on Android.');
   }
 };
 

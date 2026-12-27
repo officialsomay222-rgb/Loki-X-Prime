@@ -2,26 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
-    <title>loki X prime</title>
-    <link rel="icon" href="https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png" />
-    <link rel="apple-touch-icon" href="https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <title>Loki X Prime</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#08080c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Loki X" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark light" />
     <style>
-      html, body {
+      html,
+      body {
         height: 100dvh;
         width: 100%;
         margin: 0;
         padding: 0;
         background-color: #08080c;
-        overflow: hidden; /* Prevent scroll on body, handle in app */
+        overflow: hidden;
         box-sizing: border-box;
+        touch-action: manipulation;
+        overscroll-behavior: none;
       }
-      *, *:before, *:after {
+      *,
+      *:before,
+      *:after {
         box-sizing: inherit;
       }
       #root {
@@ -33,10 +42,10 @@
         -webkit-user-select: none;
         user-select: none;
         -webkit-tap-highlight-color: transparent;
-        /* Remove body padding, let React handle safe areas internally */
         padding: 0;
       }
-      input, textarea {
+      input,
+      textarea {
         -webkit-user-select: auto !important;
         user-select: auto !important;
       }
@@ -44,31 +53,44 @@
   </head>
   <body>
     <div id="root">
-      <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100dvh; background-color: #08080c; color: #6b6b80; font-family: 'Montserrat', sans-serif; text-align: center; padding: 20px;">
-        <div style="width: 40px; height: 40px; border: 2px solid #00f2ff; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;"></div>
-        <p style="letter-spacing: 4px; font-size: 12px; font-weight: bold; margin: 0;">INITIALIZING CORE...</p>
+      <div
+        style="
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          height: 100dvh;
+          background: radial-gradient(circle at 50% 42%, rgba(0, 242, 255, 0.08), #08080c 60%);
+          color: #8c92a4;
+          font-family: 'Montserrat', system-ui, sans-serif;
+          text-align: center;
+          padding: 20px;
+        "
+      >
+        <div
+          style="
+            width: 44px;
+            height: 44px;
+            border: 2px solid rgba(0, 242, 255, 0.25);
+            border-top-color: #00f2ff;
+            border-radius: 50%;
+            animation: spin 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+            margin-bottom: 20px;
+            box-shadow: 0 0 24px rgba(0, 242, 255, 0.2);
+          "
+        ></div>
+        <p style="letter-spacing: 0.28em; font-size: 11px; font-weight: 700; margin: 0;">
+          INITIALIZING CORE...
+        </p>
         <style>
-          @keyframes spin { to { transform: rotate(360deg); } }
+          @keyframes spin {
+            to {
+              transform: rotate(360deg);
+            }
+          }
         </style>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      // Prevent pinch-to-zoom
-      document.addEventListener('gesturestart', function (e) {
-        e.preventDefault();
-      });
-      
-      // Prevent double-tap to zoom
-      let lastTouchEnd = 0;
-      document.addEventListener('touchend', function (event) {
-        const now = (new Date()).getTime();
-        if (now - lastTouchEnd <= 300) {
-          event.preventDefault();
-        }
-        lastTouchEnd = now;
-      }, false);
-    </script>
   </body>
 </html>
-

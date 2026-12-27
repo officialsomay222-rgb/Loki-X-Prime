@@ -19,15 +19,16 @@ export default defineConfig(({ mode }) => {
         injectRegister: 'auto',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
         manifest: {
-          name: 'Loki Prime X',
+          name: 'Loki X Prime',
           short_name: 'Loki X',
-          description: 'Advanced AI Chat Interface - Awakened Intelligence',
+          description: 'Next-Generation Awakened AI Assistant Platform',
           theme_color: '#08080c',
           background_color: '#08080c',
-          display: 'fullscreen',
-          display_override: ['fullscreen'],
+          display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
           orientation: 'portrait',
-          start_url: '/',
+          start_url: '/?source=pwa',
+          scope: '/',
           id: '/',
           categories: ['productivity', 'utilities', 'lifestyle', 'education'],
           dir: 'ltr',
@@ -39,38 +40,51 @@ export default defineConfig(({ mode }) => {
           },
           icons: [
             {
-              src: 'https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png',
+              src: '/icons/icon-192.png',
               sizes: '192x192',
               type: 'image/png',
-              purpose: 'any maskable'
+              purpose: 'any'
             },
             {
-              src: 'https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png',
+              src: '/icons/icon-192-maskable.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable'
+            },
+            {
+              src: '/icons/icon-512.png',
               sizes: '512x512',
               type: 'image/png',
-              purpose: 'any maskable'
+              purpose: 'any'
             },
             {
-              src: 'https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png',
-              sizes: '1024x1024',
+              src: '/icons/icon-512-maskable.png',
+              sizes: '512x512',
               type: 'image/png',
-              purpose: 'any maskable'
+              purpose: 'maskable'
             }
           ],
-          screenshots: [
+          shortcuts: [
             {
-              src: 'https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png',
-              sizes: '1024x1024',
-              type: 'image/png',
-              form_factor: 'wide',
-              label: 'Loki Prime X Interface'
+              name: 'Ask Loki',
+              short_name: 'Ask',
+              description: 'Start a new chat with Loki X Prime',
+              url: '/?action=ask&source=shortcut',
+              icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
             },
             {
-              src: 'https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png',
-              sizes: '1024x1024',
-              type: 'image/png',
-              form_factor: 'narrow',
-              label: 'Loki Prime X Mobile'
+              name: 'Voice Live',
+              short_name: 'Voice',
+              description: 'Open live voice conversation',
+              url: '/?action=voice&source=shortcut',
+              icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
+            },
+            {
+              name: 'Image Studio',
+              short_name: 'Image',
+              description: 'Start in AI image generation mode',
+              url: '/?action=image&source=shortcut',
+              icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]
             }
           ],
           protocol_handlers: [

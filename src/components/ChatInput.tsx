@@ -46,6 +46,8 @@ export interface ChatInputHandle {
   focus: () => void;
   setInput: (text: string) => void;
   value: string;
+  openVoiceLive?: () => void;
+  setImageMode?: (enabled: boolean) => void;
 }
 
 interface ChatInputProps {
@@ -145,14 +147,14 @@ const MemoizedTextArea = memo(forwardRef<MemoizedTextAreaHandle, MemoizedTextAre
       onKeyDown={onKeyDown}
       placeholder={
         isTranscribing
-          ? "Transcribing..."
+          ? "Transcribing voice..."
           : isRecording
-            ? "Listening..."
+            ? "Listening to you..."
             : isImageMode
-              ? "Describe the image for LOKI..."
-              : "Ask AI..."
+              ? "Describe the image to create..."
+              : "Ask Loki anything..."
       }
-      className={`w-full max-h-[200px] sm:max-h-[250px] min-h-[44px] sm:min-h-[52px] bg-transparent border-0 focus:ring-0 focus:outline-none resize-none px-2 py-2 sm:py-3 text-base sm:text-lg text-slate-900 dark:text-[#E3E3E3] placeholder:text-slate-400 dark:placeholder:text-[#C4C7C5] custom-scrollbar leading-relaxed font-medium transition-all duration-300 ${isAwakened || effectInputBox ? 'dark:text-white drop-shadow-[0_0_8px_rgba(0,242,255,0.3)]' : ''}`}
+      className={`w-full max-h-[180px] sm:max-h-[220px] min-h-[44px] sm:min-h-[48px] bg-transparent border-0 focus:ring-0 focus:outline-none resize-none px-3 pt-2.5 pb-1.5 sm:px-3.5 sm:pt-3 sm:pb-2 text-[16px] sm:text-[17px] text-slate-900 dark:text-[#F1F3F4] placeholder:text-slate-400 dark:placeholder:text-[#8E9299] loki-scroll leading-relaxed font-medium transition-colors duration-200 ${isAwakened || effectInputBox ? 'dark:text-white' : ''}`}
       rows={1}
       readOnly={isRecording || isTranscribing}
       disabled={isLoading}
@@ -245,6 +247,13 @@ export const ChatInput = memo(
         },
         set value(text: string) {
           setInput(text);
+        },
+        openVoiceLive: () => {
+          setIsVoiceOverlayOpen(true);
+          void startLiveSession();
+        },
+        setImageMode: (enabled: boolean) => {
+          setIsImageMode(enabled);
         }
       }), []);
 
@@ -899,40 +908,79 @@ export const ChatInput = memo(
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ type: "spring", damping: 30, stiffness: 400, mass: 0.8 }}
               >
-                <div className={`relative rounded-[32px] transition-all duration-500 ${isAwakened || effectInputBox ? 'p-[2px] shadow-[0_0_40px_rgba(0,242,255,0.3)]' : 'p-0 bg-transparent'}`}>
+                <div className={`relative rounded-[30px] transition-all duration-300 ${isAwakened || effectInputBox ? 'p-[1.5px] shadow-[0_0_38px_rgba(0,242,255,0.28)]' : 'p-0'}`}>
                   {(isAwakened || effectInputBox) && (
-                    <div className="absolute inset-0 rounded-[32px] overflow-hidden pointer-events-none">
-                      <div 
-                        className="absolute top-1/2 left-1/2 w-[300%] sm:w-[250%] aspect-square -translate-x-1/2 -translate-y-1/2 animate-[spin_3s_linear_infinite]" 
-                        style={{ background: 'conic-gradient(from 0deg at 50% 50%, transparent 0%, rgba(0, 242, 255, 0.4) 15%, #00f2ff 30%, transparent 30%, transparent 50%, rgba(189, 0, 255, 0.4) 65%, #bd00ff 80%, transparent 80%, transparent 100%)' }}
+                    <div className="absolute inset-0 rounded-[30px] overflow-hidden pointer-events-none">
+                      <div
+                        className="absolute top-1/2 left-1/2 w-[300%] sm:w-[250%] aspect-square -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite]"
+                        style={{ background: 'conic-gradient(from 0deg at 50% 50%, transparent 0%, rgba(0, 242, 255, 0.35) 15%, #00f2ff 30%, transparent 30%, transparent 50%, rgba(189, 0, 255, 0.35) 65%, #bd00ff 80%, transparent 80%, transparent 100%)' }}
                       />
-                      <div className="absolute inset-0 rounded-[32px] shadow-[inset_0_0_20px_rgba(0,242,255,0.5)] animate-pulse" style={{ animationDuration: '2s' }} />
                     </div>
                   )}
                   <div
-                    className={`relative z-10 rounded-[30px] transition-all duration-500 flex flex-col p-2 sm:p-3 backdrop-blur-xl border-transparent shadow-sm dark:shadow-none ${
+                    className={`relative z-10 composer-shell flex flex-col p-2 sm:p-2.5 backdrop-blur-xl ${
+                      isRecording ? "composer-shell--recording" : isImageMode ? "composer-shell--image" : ""
+                    } ${
                       isAwakened || effectInputBox
-                        ? `bg-white/60 dark:bg-[#050505]/90 transition-shadow duration-300 shadow-[inset_0_0_30px_rgba(0,242,255,0.1)] focus-within:shadow-[inset_0_0_50px_rgba(0,242,255,0.25)]`
-                        : "bg-transparent"
+                        ? "bg-white/85 dark:bg-[#0c0d12]/94"
+                        : ""
                     } ${
                       isSuccessFlash
-                        ? "shadow-[0_0_30px_rgba(255,255,255,0.5)] border-white/50"
-                        : isRecording
-                          ? "shadow-[0_0_20px_rgba(255,255,255,0.5)] animate-pulse border-white/50"
-                          : ""
+                        ? "ring-2 ring-cyan-400/50"
+                        : ""
                     }`}
                   >
+                    {(isImageMode || searchGrounding || thinkingMode) && (
+                      <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1 pb-1">
+                        {isImageMode && (
+                          <button
+                            type="button"
+                            onClick={() => setIsImageMode(false)}
+                            className="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 hover:bg-purple-500/25"
+                            title="Turn off Image Mode"
+                          >
+                            <ImageIcon className="w-3 h-3" />
+                            <span>Image Mode</span>
+                            <span className="opacity-70 ml-0.5">×</span>
+                          </button>
+                        )}
+                        {searchGrounding && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchGrounding(false)}
+                            className="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25"
+                            title="Turn off Web Grounding"
+                          >
+                            <Globe className="w-3 h-3" />
+                            <span>Web</span>
+                            <span className="opacity-70 ml-0.5">×</span>
+                          </button>
+                        )}
+                        {thinkingMode && (
+                          <button
+                            type="button"
+                            onClick={() => setThinkingMode(false)}
+                            className="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25"
+                            title="Turn off Deep Search"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>Deep</span>
+                            <span className="opacity-70 ml-0.5">×</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {attachments.length > 0 && (
-                      <div className="flex flex-wrap gap-2 px-2 pb-2">
+                      <div className="flex flex-wrap gap-2 px-2 pb-2 pt-1">
                         {attachments.map((att, index) => (
-                          <div key={index} className="relative group w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm">
+                          <div key={index} className="relative group w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border border-slate-200 dark:border-white/15 shadow-sm">
                             <img src={att.url} alt={`attachment-${index}`} className="w-full h-full object-cover" />
                             <button
                               onClick={() => removeAttachment(index)}
                               title="Remove attachment" aria-label="Remove attachment"
-                              className="absolute top-1 right-1 bg-black/50 hover:bg-black/70 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+                              className="tactile-btn absolute top-1 right-1 bg-black/70 hover:bg-rose-600 text-white rounded-full p-1 sm:opacity-0 sm:group-hover:opacity-100 transition-all focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
                             >
-                              <Trash2 className="w-3 h-3 sm:w-4 sm:h-4" />
+                              <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                             </button>
                           </div>
                         ))}
@@ -952,7 +1000,7 @@ export const ChatInput = memo(
                       isLoading={isLoading}
                     />
                     
-                    <div className="flex items-center justify-between mt-1 sm:mt-2 px-1 relative">
+                    <div className="flex items-center justify-between gap-2 mt-1 px-1 pb-0.5 relative">
                       {/* Left Side Actions */}
                       <div className="flex items-center gap-1">
                         <input
@@ -965,19 +1013,19 @@ export const ChatInput = memo(
                         <button
                           onClick={handleAttachmentClick}
                           aria-label="Attach file"
-                          className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-slate-500 dark:text-[#C4C7C5] hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-[#E3E3E3] transition-all focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+                          className="tactile-btn w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-200/80 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
                           title="Attach file"
                         >
-                          <Plus className="w-6 h-6" />
+                          <Plus className="w-5 h-5" />
                         </button>
                         
                         <div className="relative options-menu-container">
                           <button
                             onClick={() => setIsOptionsOpen(!isOptionsOpen)}
-                            title="Options menu" aria-label="Options menu"
-                            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${isOptionsOpen || isImageMode || thinkingMode || searchGrounding ? "bg-slate-200 dark:bg-white/10 text-slate-900 dark:text-[#E3E3E3] shadow-lg" : "text-slate-500 dark:text-[#C4C7C5] hover:bg-slate-200 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-[#E3E3E3]"}`}
+                            title="Tools & Modes" aria-label="Options menu"
+                            className={`tactile-btn w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${isOptionsOpen || isImageMode || thinkingMode || searchGrounding ? "bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-200/80 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white"}`}
                           >
-                            <SlidersHorizontal className="w-5 h-5" />
+                            <SlidersHorizontal className="w-[18px] h-[18px]" />
                           </button>
 
                           <AnimatePresence>
@@ -986,10 +1034,10 @@ export const ChatInput = memo(
                                 initial={{ opacity: 0, y: 10, scale: 0.95 }}
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                className="absolute bottom-[calc(100%+10px)] sm:bottom-[calc(100%+14px)] left-0 bg-white dark:bg-[#1E1F20] border border-slate-200 dark:border-white/10 rounded-2xl p-3 min-w-[200px] sm:min-w-[250px] z-[999] flex flex-col gap-2 shadow-[0_20px_50px_rgba(0,0,0,0.3)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.8)]"
+                                className="absolute bottom-[calc(100%+10px)] sm:bottom-[calc(100%+14px)] left-0 bg-white dark:bg-[#191b22] border border-slate-200 dark:border-white/10 rounded-2xl p-2.5 min-w-[220px] sm:min-w-[250px] z-[999] flex flex-col gap-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.3)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
                               >
-                                <div className="px-2 py-1 text-[0.7rem] font-black text-slate-400 dark:text-white/50 uppercase tracking-[0.2em]">
-                                  Advanced Core
+                                <div className="px-2.5 py-1 text-[0.68rem] font-black text-slate-400 dark:text-white/45 uppercase tracking-[0.18em]">
+                                  Core Modes
                                 </div>
 
                                 <div className="space-y-1">
@@ -998,19 +1046,19 @@ export const ChatInput = memo(
                                       onClick={() => setThinkingMode(!thinkingMode)}
                                       title="Toggle Deep Search"
                                       aria-label="Toggle Deep Search"
-                                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg transition-all focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${thinkingMode ? "bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
+                                      className={`tactile-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${thinkingMode ? "bg-amber-500/12 text-amber-700 dark:text-amber-300" : "text-slate-700 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
                                     >
-                                      <div className="flex items-center gap-3">
+                                      <div className="flex items-center gap-2.5">
                                         <Sparkles className="w-4 h-4" />
-                                        <span className="text-[0.75rem] font-bold uppercase tracking-wider">
+                                        <span className="text-[0.76rem] font-semibold tracking-wide">
                                           Deep Search
                                         </span>
                                       </div>
                                       <div
-                                        className={`w-8 h-4 rounded-full relative transition-colors ${thinkingMode ? "bg-slate-900 dark:bg-white" : "bg-slate-200 dark:bg-slate-800"}`}
+                                        className={`w-9 h-5 rounded-full relative transition-colors ${thinkingMode ? "bg-amber-500" : "bg-slate-300 dark:bg-white/15"}`}
                                       >
                                         <div
-                                          className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${thinkingMode ? "left-4.5" : "left-0.5"}`}
+                                          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${thinkingMode ? "translate-x-4.5" : "translate-x-0.5"}`}
                                         />
                                       </div>
                                     </button>
@@ -1022,19 +1070,19 @@ export const ChatInput = memo(
                                     }
                                     title="Toggle Web Grounding"
                                     aria-label="Toggle Web Grounding"
-                                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg transition-all focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${searchGrounding ? "bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
+                                    className={`tactile-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${searchGrounding ? "bg-cyan-500/12 text-cyan-700 dark:text-cyan-300" : "text-slate-700 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
                                   >
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-2.5">
                                       <Globe className="w-4 h-4" />
-                                      <span className="text-[0.75rem] font-bold uppercase tracking-wider">
-                                        Web Grounding
+                                      <span className="text-[0.76rem] font-semibold tracking-wide">
+                                        Web Search
                                       </span>
                                     </div>
                                     <div
-                                      className={`w-8 h-4 rounded-full relative transition-colors ${searchGrounding ? "bg-slate-900 dark:bg-white" : "bg-slate-200 dark:bg-slate-800"}`}
+                                      className={`w-9 h-5 rounded-full relative transition-colors ${searchGrounding ? "bg-cyan-500" : "bg-slate-300 dark:bg-white/15"}`}
                                     >
                                       <div
-                                        className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${searchGrounding ? "left-4.5" : "left-0.5"}`}
+                                        className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${searchGrounding ? "translate-x-4.5" : "translate-x-0.5"}`}
                                       />
                                     </div>
                                   </button>
@@ -1043,19 +1091,19 @@ export const ChatInput = memo(
                                     onClick={() => setIsImageMode(!isImageMode)}
                                     title="Toggle Image Mode"
                                     aria-label="Toggle Image Mode"
-                                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg transition-all focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${isImageMode ? "bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
+                                    className={`tactile-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${isImageMode ? "bg-purple-500/12 text-purple-700 dark:text-purple-300" : "text-slate-700 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
                                   >
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex items-center gap-2.5">
                                       <ImageIcon className="w-4 h-4" />
-                                      <span className="text-[0.75rem] font-bold uppercase tracking-wider">
-                                        Image Mode
+                                      <span className="text-[0.76rem] font-semibold tracking-wide">
+                                        Image Studio
                                       </span>
                                     </div>
                                     <div
-                                      className={`w-8 h-4 rounded-full relative transition-colors ${isImageMode ? "bg-slate-900 dark:bg-white" : "bg-slate-200 dark:bg-slate-800"}`}
+                                      className={`w-9 h-5 rounded-full relative transition-colors ${isImageMode ? "bg-purple-500" : "bg-slate-300 dark:bg-white/15"}`}
                                     >
                                       <div
-                                        className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${isImageMode ? "left-4.5" : "left-0.5"}`}
+                                        className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${isImageMode ? "translate-x-4.5" : "translate-x-0.5"}`}
                                       />
                                     </div>
                                   </button>
@@ -1067,22 +1115,22 @@ export const ChatInput = memo(
                       </div>
 
                       {/* Right Side Actions */}
-                      <motion.div layout className="flex items-center justify-end gap-1 sm:gap-2">
+                      <motion.div layout className="flex items-center justify-end gap-1.5 sm:gap-2">
                         <motion.div layout className="relative model-menu-container">
                           <button
                             onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
                             title="Select Model" aria-label="Select Model"
-                            className={`flex items-center gap-2 px-4 py-2 rounded-full transition-all border focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${
-                              isModelMenuOpen 
-                                ? "bg-slate-200 dark:bg-white/20 border-transparent text-slate-900 dark:text-[#E3E3E3] shadow-md" 
-                                : "bg-transparent border-slate-300 dark:border-white/10 text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"
+                            className={`tactile-btn flex items-center gap-1.5 px-3 sm:px-3.5 h-9 sm:h-10 rounded-full border focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${
+                              isModelMenuOpen
+                                ? "bg-slate-200 dark:bg-white/15 border-cyan-500/40 text-slate-900 dark:text-white shadow-sm"
+                                : "bg-slate-100/70 dark:bg-white/[0.04] border-slate-300/70 dark:border-white/10 text-slate-700 dark:text-[#C4C7C5] hover:bg-slate-200/70 dark:hover:bg-white/10"
                             }`}
                           >
-                            <span className="text-sm font-medium">
+                            <span className="text-xs sm:text-[13px] font-semibold">
                               {modelMode === "pro" ? "Pro" : modelMode === "fast" ? "Fast" : "Happy"}
                             </span>
                             <ChevronDown
-                              className={`w-4 h-4 transition-transform duration-300 ${isModelMenuOpen ? "rotate-180" : ""}`}
+                              className={`w-3.5 h-3.5 transition-transform duration-200 ${isModelMenuOpen ? "rotate-180" : ""}`}
                             />
                           </button>
                           
@@ -1092,7 +1140,7 @@ export const ChatInput = memo(
                                 initial={{ opacity: 0, y: 10, scale: 0.95 }}
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                                className="absolute bottom-[calc(100%+10px)] sm:bottom-[calc(100%+14px)] right-0 bg-white dark:bg-[#1E1F20] border border-slate-200 dark:border-white/10 rounded-2xl p-2 min-w-[140px] z-[999] flex flex-col gap-1 shadow-[0_20px_50px_rgba(0,0,0,0.3)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.8)]"
+                                className="absolute bottom-[calc(100%+10px)] sm:bottom-[calc(100%+14px)] right-0 bg-white dark:bg-[#191b22] border border-slate-200 dark:border-white/10 rounded-2xl p-1.5 min-w-[148px] z-[999] flex flex-col gap-1 shadow-[0_20px_50px_rgba(0,0,0,0.3)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
                               >
                                 {[
                                   { id: "fast", icon: Zap, label: "Fast" },
@@ -1107,7 +1155,7 @@ export const ChatInput = memo(
                                       setModelMode(m.id as any);
                                       setIsModelMenuOpen(false);
                                     }}
-                                    className={`flex items-center gap-3 px-4 py-2.5 rounded-lg transition-all focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${modelMode === m.id ? "bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-[#E3E3E3]" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
+                                    className={`tactile-btn flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl focus-visible:bg-slate-100 dark:focus-visible:bg-white/10 focus-visible:outline-none ${modelMode === m.id ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300" : "text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"}`}
                                   >
                                     <m.icon className="w-4 h-4" />
                                     <span className="text-[0.75rem] font-bold uppercase tracking-wider">
@@ -1126,18 +1174,18 @@ export const ChatInput = memo(
                           onClick={toggleRecording}
                           disabled={isTranscribing}
                           title="Toggle Voice Input" aria-label="Toggle Voice Input"
-                          className={`shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all border focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${
-                            isRecording 
-                              ? "bg-rose-500/20 text-rose-500 border-rose-500/50" 
-                              : "bg-transparent border-slate-300 dark:border-white/10 text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-100 dark:hover:bg-white/5"
+                          className={`tactile-btn shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center border focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${
+                            isRecording
+                              ? "bg-rose-500/20 text-rose-500 border-rose-500/50 animate-pulse"
+                              : "bg-slate-100/70 dark:bg-white/[0.04] border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-[#C4C7C5] hover:bg-slate-200/80 dark:hover:bg-white/10"
                           }`}
                         >
                           {isTranscribing ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
+                            <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
                           ) : isRecording ? (
-                            <StopSquare className="w-5 h-5" />
+                            <StopSquare className="w-4 h-4 sm:w-5 sm:h-5" />
                           ) : (
-                            <Mic className="w-5 h-5" />
+                            <Mic className="w-4 h-4 sm:w-5 sm:h-5" />
                           )}
                         </motion.button>
 
@@ -1146,39 +1194,40 @@ export const ChatInput = memo(
                             <motion.button
                               key="live-conv-btn"
                               layout
-                              initial={{ opacity: 0, scale: 0.8 }}
+                              initial={{ opacity: 0, scale: 0.85 }}
                               animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.8 }}
+                              exit={{ opacity: 0, scale: 0.85 }}
                               onClick={() => {
                                 setIsVoiceOverlayOpen(true);
                                 startLiveSession();
                               }}
                               aria-label="Start Live Conversation"
-                              className="shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all bg-slate-200 dark:bg-white/10 text-slate-900 dark:text-[#E3E3E3] hover:bg-slate-300 dark:hover:bg-white/20 border border-transparent focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+                              title="Live Voice"
+                              className="tactile-btn shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center bg-slate-900 dark:bg-white text-white dark:text-[#0b0d12] hover:opacity-90 shadow-md border border-transparent focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
                             >
-                              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M8 11v3M12 7v10M16 10v4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/>
+                              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M8 11v3M12 7v10M16 10v4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/>
                                 <path d="M19 4l0.5 1.5L21 6l-1.5 0.5L19 8l-0.5-1.5L17 6l1.5-0.5L19 4z" fill="currentColor"/>
                               </svg>
                             </motion.button>
                           ) : (
-                            <motion.div 
+                            <motion.div
                               key="send-btn"
-                              layout 
-                              initial={{ opacity: 0, scale: 0.8 }}
+                              layout
+                              initial={{ opacity: 0, scale: 0.85 }}
                               animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.8 }}
+                              exit={{ opacity: 0, scale: 0.85 }}
                               className="shrink-0 flex items-center justify-center"
                             >
                               {isLoading ? (
                                 <button
                                   onClick={onStopGeneration}
                                   aria-label="Stop Generation"
-                                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all duration-300 bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 border border-rose-400/50 group focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
+                                  className="tactile-btn w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center bg-rose-500/20 text-rose-400 hover:bg-rose-500/35 border border-rose-400/50 group focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none"
                                   title="Stop Generation"
                                 >
-                                  <div className="w-6 h-6 rounded-full border-2 border-rose-400 flex items-center justify-center group-hover:scale-110 transition-transform bg-rose-400/10">
-                                    <div className="w-2 h-2 bg-rose-400 rounded-full" />
+                                  <div className="w-5 h-5 rounded-full border-2 border-rose-400 flex items-center justify-center bg-rose-400/10">
+                                    <div className="w-2 h-2 bg-rose-400 rounded-sm" />
                                   </div>
                                 </button>
                               ) : (
@@ -1186,14 +1235,14 @@ export const ChatInput = memo(
                                   onClick={handleSend}
                                   disabled={!(hasInput || attachments.length > 0)}
                                   aria-label="Send Message"
-                                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all duration-300 focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${(hasInput || attachments.length > 0) ? "bg-slate-200 dark:bg-white/10 text-slate-900 dark:text-[#E3E3E3] hover:bg-slate-300 dark:hover:bg-white/20" : "text-slate-400 dark:text-[#C4C7C5] opacity-50 cursor-not-allowed"}`}
+                                  className={`tactile-btn w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shadow-md focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:outline-none ${(hasInput || attachments.length > 0) ? "bg-gradient-to-br from-cyan-400 to-sky-500 text-[#05080d] hover:brightness-110 shadow-cyan-500/25" : "bg-slate-200 dark:bg-white/10 text-slate-400 dark:text-[#8E9299] opacity-50 cursor-not-allowed"}`}
                                 >
                                   {sendButtonIcon === 'arrow' ? (
                                     <ArrowRight className="w-5 h-5" />
                                   ) : sendButtonIcon === 'rocket' ? (
-                                    <Rocket className="w-5 h-5 ml-0.5" />
+                                    <Rocket className="w-4 h-4 sm:w-5 sm:h-5 ml-0.5" />
                                   ) : (
-                                    <Send className="w-5 h-5 ml-0.5" />
+                                    <Send className="w-4 h-4 sm:w-5 sm:h-5 ml-0.5" />
                                   )}
                                 </button>
                               )}

@@ -1,18 +1,38 @@
 {
-  "name": "Loki Prime X",
+  "name": "Loki X Prime",
   "shortName": "Loki X",
   "themeColor": "#08080c",
   "backgroundColor": "#08080c",
-  "appVersionName": "1.0.0",
-  "appVersionCode": 1,
-  "startUrl": "/",
-  "iconUrl": "https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png",
-  "maskableIconUrl": "https://i.ibb.co/5XjVRg3S/Picsart-26-03-07-20-42-18-789.png",
+  "appVersionName": "1.1.0",
+  "appVersionCode": 2,
+  "startUrl": "/?source=twa",
+  "iconUrl": "https://loki-x-prime.vercel.app/icons/icon-512.png",
+  "maskableIconUrl": "https://loki-x-prime.vercel.app/icons/icon-512-maskable.png",
   "host": "loki-x-prime.vercel.app",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "portrait",
   "packageId": "com.lokiprimex.twa",
   "webManifestUrl": "https://loki-x-prime.vercel.app/manifest.webmanifest",
   "fallbackType": "customtabs",
+  "shortcuts": [
+    {
+      "name": "Ask Loki",
+      "shortName": "Ask",
+      "url": "https://loki-x-prime.vercel.app/?action=ask&source=twa_shortcut",
+      "chosenIconUrl": "https://loki-x-prime.vercel.app/icons/icon-192.png"
+    },
+    {
+      "name": "Voice Live",
+      "shortName": "Voice",
+      "url": "https://loki-x-prime.vercel.app/?action=voice&source=twa_shortcut",
+      "chosenIconUrl": "https://loki-x-prime.vercel.app/icons/icon-192.png"
+    },
+    {
+      "name": "Image Studio",
+      "shortName": "Image",
+      "url": "https://loki-x-prime.vercel.app/?action=image&source=twa_shortcut",
+      "chosenIconUrl": "https://loki-x-prime.vercel.app/icons/icon-192.png"
+    }
+  ],
   "features": {}
 }

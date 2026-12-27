@@ -10,6 +10,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -20,6 +23,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -31,10 +35,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private val FILE_CHOOSER_RESULT_CODE = 1
+    private val BASE_URL = "https://loki-x-prime.vercel.app"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge() // Makes app full screen (under system bars)
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         requestAudioPermissions()
@@ -50,24 +55,18 @@ class MainActivity : ComponentActivity() {
                 mediaPlaybackRequiresUserGesture = false
             }
 
-            // 1. Force Hardware Rendering
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
-
-            // 2. Kill Web Overscroll Bounce
             overScrollMode = View.OVER_SCROLL_NEVER
 
-            // 3. Inject Native Bridge
             addJavascriptInterface(WebAppInterface(this@MainActivity), "AndroidNative")
 
             webViewClient = WebViewClient()
             webChromeClient = object : WebChromeClient() {
-                // Grant permissions automatically
                 @TargetApi(Build.VERSION_CODES.LOLLIPOP)
                 override fun onPermissionRequest(request: PermissionRequest) {
                     request.grant(request.resources)
                 }
 
-                // Handle file uploads
                 override fun onShowFileChooser(
                     webView: WebView?,
                     filePathCallback: ValueCallback<Array<Uri>>?,
@@ -91,11 +90,59 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             }
-            loadUrl("https://loki-x-prime.vercel.app") // <-- CHANGE THIS TO YOUR LINK
+
+            loadUrl(resolveLaunchUrl(intent))
         }
 
         setContentView(webView)
         setupKeyboardInsets()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    finish()
+                }
+            }
+        })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val targetUrl = resolveLaunchUrl(intent)
+        if (::webView.isInitialized) {
+            webView.loadUrl(targetUrl)
+        }
+    }
+
+    private fun resolveLaunchUrl(intent: Intent?): String {
+        if (intent == null) return BASE_URL
+
+        return when (intent.action) {
+            Intent.ACTION_ASSIST -> "$BASE_URL/?action=ask&source=assistant"
+            Intent.ACTION_VOICE_COMMAND -> "$BASE_URL/?action=voice&source=assistant"
+            Intent.ACTION_SEND -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                if (sharedText.isNotBlank()) {
+                    "$BASE_URL/?share=true&text=${Uri.encode(sharedText)}"
+                } else {
+                    BASE_URL
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val data = intent.data
+                if (data != null && data.scheme == "lokiprime") {
+                    val actionParam = data.getQueryParameter("action") ?: "ask"
+                    val sourceParam = data.getQueryParameter("source") ?: "deep_link"
+                    "$BASE_URL/?action=${Uri.encode(actionParam)}&source=${Uri.encode(sourceParam)}"
+                } else {
+                    BASE_URL
+                }
+            }
+            else -> BASE_URL
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -128,7 +175,7 @@ class MainActivity : ComponentActivity() {
             permissions.add(Manifest.permission.RECORD_AUDIO)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
             }
         } else {
@@ -149,7 +196,6 @@ class MainActivity : ComponentActivity() {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
 
-            // Dynamically pad the WebView when keyboard opens
             view.updatePadding(
                 bottom = ime.bottom,
                 top = systemBars.top
@@ -160,10 +206,36 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// The Native Bridge Class
 class WebAppInterface(private val mContext: Context) {
     @JavascriptInterface
     fun showToast(message: String) {
         Toast.makeText(mContext, message, Toast.LENGTH_SHORT).show()
+    }
+
+    @JavascriptInterface
+    fun openAssistantSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            mContext.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(mContext, "Open Settings > Default Apps > Digital Assistant", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @JavascriptInterface
+    fun hapticTap() {
+        try {
+            val vibrator = mContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(18)
+            }
+        } catch (_: Exception) {
+            // Ignore haptic errors on devices without vibrator
+        }
     }
 }

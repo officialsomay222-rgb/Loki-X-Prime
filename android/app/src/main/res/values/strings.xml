@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name">Loki X Prime</string>
     <string name="title_activity_main">Loki X Prime</string>
+    <string name="shortcut_ask_short">Ask Loki</string>
+    <string name="shortcut_ask_long">Ask Loki X Prime</string>
+    <string name="shortcut_voice_short">Voice</string>
+    <string name="shortcut_voice_long">Start Live Voice</string>
+    <string name="shortcut_image_short">Image</string>
+    <string name="shortcut_image_long">Open Image Studio</string>
 </resources>

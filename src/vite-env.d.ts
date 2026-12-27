@@ -4,5 +4,7 @@
 interface Window {
   AndroidNative?: {
     showToast: (message: string) => void;
+    openAssistantSettings?: () => void;
+    hapticTap?: () => void;
   };
 }
